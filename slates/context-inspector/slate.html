@@ -1,0 +1,1653 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<title>Context Inspector</title>
+<style>
+:root{
+  --ce-bg:var(--bg-window,#F5F3EE); --ce-surface:var(--bg-surface,#FFFFFF); --ce-raised:var(--bg-raised,#EFECE5); --ce-input:var(--bg-input,#FFFFFF);
+  --ce-ink:var(--text-strong,#1D1C19); --ce-ink2:var(--text-secondary,#55524B); --ce-ink3:var(--text-muted,#8E8A80);
+  --ce-rule:var(--border-subtle,#E2DED4); --ce-rule2:var(--border-strong,#CEC9BD);
+  --ce-accent:var(--accent-default,#2F55D4); --ce-warn:var(--status-warn,#B0690B); --ce-err:var(--status-error,#B8372F); --ce-ok:var(--status-success,#2F7D4F);
+  --ce-film:color-mix(in srgb,var(--ce-accent) 9%,transparent); --ce-warn-film:color-mix(in srgb,var(--ce-warn) 12%,transparent); --ce-hover:color-mix(in srgb,var(--ce-ink) 4%,transparent);
+  --k-md:#4F6BED; --k-skill:#3F9A63; --k-agent:#8E63D2; --k-plugin:#D0703A; --k-mcp:#B38F22; --k-hook:#D0524A; --k-mem:#2A9A97;
+  --ce-ui:var(--font-ui,-apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif);
+  --ce-read:var(--font-reading,ui-serif,Georgia,serif);
+  --ce-code:var(--font-code,ui-monospace,Menlo,monospace);
+  --ce-r:var(--radius-panel,8px);
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--ce-bg);color:var(--ce-ink);font:13px/1.45 var(--ce-ui);-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit}
+[hidden]{display:none!important}
+.mono{font-family:var(--ce-code);font-size:11.5px}
+.dim{color:var(--ce-ink3)} .dim2{color:var(--ce-ink2)}
+
+/* bar */
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:0 16px;padding:0 14px;min-height:44px;border-bottom:1px solid var(--ce-rule);position:sticky;top:0;background:var(--ce-bg);z-index:5}
+.bar h1{font:600 16px/1 var(--ce-read);margin:0 6px 0 0;white-space:nowrap}
+.tabs{display:flex;gap:2px;align-self:stretch}
+.tabs button{appearance:none;border:0;background:none;padding:0 12px;min-height:44px;font-weight:500;color:var(--ce-ink2);border-top:2px solid transparent;border-bottom:2px solid transparent;cursor:pointer}
+.tabs button:hover{color:var(--ce-ink)}
+.tabs button.on{color:var(--ce-ink);border-bottom-color:var(--ce-ink)}
+/* Controls keep their size; when the window narrows, the scan status gives way first, then
+   the controls wrap onto a second line. */
+.bar>*{flex:none}
+.bar .sp{display:none}
+.bar .status{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;text-align:right;font-size:11.5px;color:var(--ce-ink3);white-space:nowrap}
+.bar .btn{margin:6px 0}
+.view{display:none;padding:14px}
+.view.on{display:block}
+
+/* atoms */
+.kd{width:8px;height:8px;border-radius:2px;display:inline-block;background:var(--c);flex:none}
+.k-md{--c:var(--k-md)} .k-skill{--c:var(--k-skill)} .k-agent{--c:var(--k-agent)} .k-command{--c:var(--k-agent)} .k-style{--c:var(--k-agent)} .k-plugin{--c:var(--k-plugin)} .k-mcp{--c:var(--k-mcp)} .k-hook{--c:var(--k-hook)} .k-mem{--c:var(--k-mem)}
+.chip{display:inline-flex;align-items:center;gap:5px;font:11px/1.6 var(--ce-code);padding:0 6px;border-radius:4px;background:var(--ce-raised);color:var(--ce-ink2);white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.chip.off{text-decoration:line-through;color:var(--ce-ink3)}
+.chip.warn{background:var(--ce-warn-film);color:var(--ce-warn)}
+.chip.ghost{background:none;border:1px dashed var(--ce-rule2);color:var(--ce-ink3)}
+.badge{font:600 10px/1 var(--ce-ui);letter-spacing:.05em;text-transform:uppercase;padding:3px 6px;border-radius:4px;background:var(--ce-raised);color:var(--ce-ink2);white-space:nowrap}
+.badge.user{background:color-mix(in srgb,var(--ce-accent) 14%,transparent);color:var(--ce-accent)}
+.badge.plugin{background:color-mix(in srgb,var(--k-plugin) 15%,transparent);color:var(--k-plugin)}
+.badge.starling{background:color-mix(in srgb,var(--k-mem) 15%,transparent);color:var(--k-mem)}
+.badge.warn{background:var(--ce-warn-film);color:var(--ce-warn)}
+.btn{font-weight:500;font-size:12px;padding:4px 10px;border-radius:var(--radius-input,6px);border:1px solid var(--ce-rule2);background:var(--ce-surface);cursor:pointer;white-space:nowrap}
+.btn:hover{border-color:var(--ce-ink3)}
+.btn:disabled{opacity:.5;cursor:default}
+.btn.pri{background:var(--ce-ink);color:var(--ce-bg);border-color:var(--ce-ink)}
+.btn.ghost{border-color:transparent;background:none;color:var(--ce-ink2)}
+.btn.ghost:hover{background:var(--ce-hover)}
+.tg{width:28px;height:16px;border-radius:8px;background:var(--ce-rule2);position:relative;display:inline-block;cursor:pointer;flex:none;border:0;padding:0}
+.tg::after{content:"";position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:#fff;transition:left .15s;box-shadow:0 1px 2px rgba(0,0,0,.25)}
+.tg.on{background:var(--ce-ok)} .tg.on::after{left:14px}
+.tg:disabled{opacity:.45;cursor:default}
+.callout{display:flex;gap:8px;padding:8px 11px;border-radius:6px;background:var(--ce-warn-film);color:var(--ce-ink);font-size:12px;line-height:1.45}
+.callout>span:first-child{color:var(--ce-warn)}
+.callout.info{background:var(--ce-film)} .callout.info>span:first-child{color:var(--ce-accent)}
+.eyebrow{display:flex;align-items:center;gap:6px;font:600 10.5px var(--ce-ui);letter-spacing:.07em;text-transform:uppercase;color:var(--ce-ink3)}
+.panel{background:var(--ce-surface);border:1px solid var(--ce-rule);border-radius:var(--ce-r)}
+.link{color:var(--ce-accent);cursor:pointer}
+.link:hover{text-decoration:underline}
+
+/* cover */
+.cover{display:grid;place-items:center;min-height:60vh;padding:30px}
+.cover .card{max-width:440px;text-align:center}
+.cover h2{font:600 18px var(--ce-read);margin:0 0 8px}
+.cover p{color:var(--ce-ink2);margin:0 0 14px}
+
+/* map */
+.kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border-top:1.5px solid var(--ce-ink);margin-bottom:14px}
+.kpi{padding:9px 14px 11px;border-right:1px solid var(--ce-rule)}
+.kpi:first-child{padding-left:0} .kpi:last-child{border-right:0}
+.kpi[data-go]{cursor:pointer} .kpi[data-go]:hover .l{color:var(--ce-ink)}
+.kpi .v{font:500 22px/1.15 var(--ce-read)}
+.kpi .v small{font:12px var(--ce-ui);color:var(--ce-ink3);margin-left:3px}
+.kpi .l{color:var(--ce-ink2);font-size:12px}
+.kpi.warn .v{color:var(--ce-warn)}
+.mapbody{display:grid;grid-template-columns:minmax(0,1fr) 10px var(--inspw,360px);gap:4px;align-items:start}
+@media (max-width:1100px){.mapbody,.stackbody{grid-template-columns:minmax(0,1fr)}.insp,.side{position:static!important}.mapbody>.split,.stackbody>.split{display:none}}
+.mxwrap{background:var(--ce-surface);border:1px solid var(--ce-rule);border-radius:var(--ce-r);overflow:auto}
+table.mx{width:100%;min-width:860px;border-collapse:collapse;table-layout:fixed}
+.mx th{font:600 10.5px var(--ce-ui);text-transform:uppercase;letter-spacing:.06em;color:var(--ce-ink3);text-align:left;padding:9px 10px 8px;border-bottom:1px solid var(--ce-rule);white-space:nowrap;overflow:hidden}
+.mx th span{display:inline-flex;gap:6px;align-items:center}
+.mx td{padding:0 10px;height:33px;border-bottom:1px solid var(--ce-rule);vertical-align:middle;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mx tr:last-child td{border-bottom:0}
+.mx td.rn{padding-left:14px;cursor:pointer}
+.mx td.rn:hover .rname{text-decoration:underline}
+.rname{font-weight:500}
+.rnote{font-size:11px;color:var(--ce-ink3);margin-left:6px}
+.rnote.warn{color:var(--ce-warn)}
+.mx td.c{cursor:pointer}
+.mx td.c:hover{background:var(--ce-film)}
+.mx td.c.on{background:var(--ce-film);box-shadow:inset 0 0 0 1.5px var(--ce-accent)}
+.mx tr.hl td.rn{box-shadow:inset 3px 0 0 var(--ce-accent)}
+.mx tr.grp td{background:var(--ce-raised);height:32px;cursor:pointer}
+.grpl{font:600 10.5px var(--ce-ui);text-transform:uppercase;letter-spacing:.06em;color:var(--ce-ink2)}
+.grps{font-size:11.5px;color:var(--ce-ink3);margin-left:10px}
+.gk{margin-left:7px;background:var(--ce-surface);border:1px solid var(--ce-rule);color:var(--ce-ink)}
+.mx tr.grp .chip.warn{margin-left:6px}
+.car{display:inline-block;width:12px;color:var(--ce-ink3);transition:transform .15s}
+.grp.open .car{transform:rotate(90deg)}
+.n{font:500 12px var(--ce-code);color:var(--ce-ink)}
+.inh{font:11px var(--ce-code);color:var(--ce-ink3);margin-left:3px}
+.none{color:var(--ce-rule2)}
+.tb{display:flex;align-items:center;gap:6px}
+.tb i{display:block;height:6px;border-radius:3px;background:var(--k-md);width:calc(var(--v) * 70px);min-width:3px;opacity:.85;flex:none}
+.tb.warn i{background:var(--ce-warn);opacity:1}
+.tb span{font:11px var(--ce-code);color:var(--ce-ink2)}
+.tb.warn span{color:var(--ce-warn);font-weight:600}
+.tb b{color:var(--ce-warn);font-weight:600;font-size:11px}
+.legend{display:flex;gap:6px 16px;align-items:center;margin-top:9px;font-size:11.5px;color:var(--ce-ink3);flex-wrap:wrap}
+.legend>span{display:inline-flex;gap:5px;align-items:center}
+
+.insp{position:sticky;top:calc(var(--barh,44px) + 8px);overflow:hidden}
+.ih{padding:12px 14px 10px;border-bottom:1px solid var(--ce-rule)}
+.ih h2{font:600 17px/1.2 var(--ce-read);margin:4px 0 2px}
+.ib{max-height:calc(100vh - 220px);overflow:auto}
+.it{display:flex;align-items:center;gap:8px;padding:6px 14px;border-bottom:1px solid var(--ce-rule);min-height:30px}
+.it.click{cursor:pointer} .it.click:hover{background:var(--ce-hover)}
+.it .nm{font:12px var(--ce-code);overflow-wrap:anywhere}
+.it .flag{font-size:11px;color:var(--ce-warn);display:block}
+.it .sub{font-size:11px;color:var(--ce-ink3);display:block;overflow-wrap:anywhere}
+.itx{flex:1;min-width:0}
+.ib details summary{list-style:none;cursor:pointer;padding:7px 14px;font-size:12px;color:var(--ce-ink2);border-bottom:1px solid var(--ce-rule);background:var(--ce-raised);display:flex;gap:8px;align-items:center}
+.ib details summary::-webkit-details-marker{display:none}
+.ib details summary::before{content:"›";color:var(--ce-ink3);transition:transform .15s;display:inline-block}
+.ib details[open] summary::before{transform:rotate(90deg)}
+.pad{padding:10px 14px}
+.if{display:flex;gap:8px;padding:10px 14px;border-top:1px solid var(--ce-rule);background:var(--ce-raised);flex-wrap:wrap}
+
+/* stack */
+.pick{display:flex;gap:8px;align-items:center;margin-bottom:12px;flex-wrap:wrap}
+.pick select{font:13px var(--ce-ui);padding:4px 8px;border-radius:6px;border:1px solid var(--ce-rule2);background:var(--ce-input);color:var(--ce-ink)}
+.pick h2{font:600 18px var(--ce-read);margin:0 6px 0 0}
+.stackbody{display:grid;grid-template-columns:minmax(0,1fr) 10px var(--sidew,340px);gap:4px;align-items:start}
+.layer{display:grid;grid-template-columns:200px minmax(0,1fr);background:var(--ce-surface);border:1px solid var(--ce-rule);border-radius:var(--ce-r);margin-bottom:8px}
+.layer.empty{background:transparent;border-style:dashed}
+.layer.empty .lc{opacity:.6}
+.lh{padding:11px 13px;border-right:1px solid var(--ce-rule);display:flex;gap:10px}
+.layer.empty .lh{border-right-style:dashed}
+.ord{font:600 11px var(--ce-code);color:var(--ce-ink3);width:18px;height:18px;border-radius:50%;border:1px solid var(--ce-rule2);display:grid;place-items:center;flex:none}
+.lh .t{font-weight:600}
+.lh .p{font:11px var(--ce-code);color:var(--ce-ink3);margin-top:1px;overflow-wrap:anywhere}
+.lh .w{font-size:11px;color:var(--ce-ink3);margin-top:5px;line-height:1.35}
+.lc{padding:9px 13px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.lrow{display:grid;grid-template-columns:96px minmax(0,1fr) auto;gap:10px;align-items:center}
+.lrow .k{display:flex;gap:6px;align-items:center;font-size:12px;color:var(--ce-ink2)}
+.lrow .v{display:flex;flex-wrap:wrap;gap:4px;min-width:0;align-items:center}
+.lrow .x{display:flex;gap:6px;align-items:center}
+.tok{font:11px var(--ce-code);color:var(--ce-ink3);white-space:nowrap}
+.tok.warn{color:var(--ce-warn);font-weight:600}
+.more{font-size:11px;color:var(--ce-accent);cursor:pointer}
+.side{display:flex;flex-direction:column;gap:12px;position:sticky;top:calc(var(--barh,44px) + 8px)}
+.side .panel{padding:12px 14px}
+.bud{display:flex;height:12px;border-radius:4px;overflow:hidden;background:var(--ce-raised);margin:8px 0 10px}
+.bud i{display:block;height:100%;border-right:1.5px solid var(--ce-surface)}
+.bl{display:flex;align-items:center;gap:8px;font-size:12px;padding:2px 0}
+.bl .sp{flex:1;color:var(--ce-ink2)}
+.bl .val{font:11.5px var(--ce-code)}
+.bigtok{font:500 26px/1 var(--ce-read)}
+.bigtok small{font:12px var(--ce-ui);color:var(--ce-ink3);margin-left:4px}
+.hk{display:flex;gap:8px;align-items:center;font-size:12px;padding:4px 0;border-bottom:1px solid var(--ce-rule)}
+.hk:last-child{border-bottom:0}
+.hk .nm{font:11.5px var(--ce-code);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.cf{font-size:12px;line-height:1.45;padding:6px 0;border-bottom:1px solid var(--ce-rule)}
+.cf:last-child{border-bottom:0}
+.cf b{font-family:var(--ce-code);font-weight:500;font-size:11.5px}
+
+/* library */
+.lib{display:grid;grid-template-columns:var(--facw,200px) 6px minmax(0,1fr) 6px var(--detw,440px);height:calc(100vh - 80px);min-height:520px;background:var(--ce-surface);border:1px solid var(--ce-rule);border-radius:var(--ce-r);overflow:hidden}
+.fac{padding:10px 0;overflow:auto;background:var(--ce-raised)}
+.fac h4{font:600 10.5px var(--ce-ui);text-transform:uppercase;letter-spacing:.07em;color:var(--ce-ink3);margin:12px 14px 4px}
+.fac h4:first-child{margin-top:2px}
+.fi{display:flex;align-items:center;gap:8px;padding:4px 14px;font-size:12.5px;cursor:pointer;color:var(--ce-ink2)}
+.fi:hover{background:var(--ce-hover)}
+.fi.on{color:var(--ce-ink);font-weight:600;background:var(--ce-film)}
+.fi .ct{margin-left:auto;font:11px var(--ce-code);color:var(--ce-ink3)}
+.fi.warn .ct{color:var(--ce-warn)}
+.lst{display:flex;flex-direction:column;min-width:0}
+.lib>.split{background:var(--ce-rule);background-clip:content-box;padding:0 2.5px}
+.lsth{padding:8px 10px;border-bottom:1px solid var(--ce-rule);display:flex;gap:8px;align-items:center}
+.srch{flex:1;font:12.5px var(--ce-ui);padding:5px 9px;border-radius:6px;border:1px solid var(--ce-rule2);background:var(--ce-input);color:var(--ce-ink)}
+.lstb{overflow:auto;flex:1}
+.li{display:flex;align-items:center;gap:10px;padding:7px 12px;border-bottom:1px solid var(--ce-rule);cursor:pointer}
+.li:hover{background:var(--ce-hover)}
+.li.on{background:var(--ce-film);box-shadow:inset 3px 0 0 var(--ce-accent)}
+.li .nm{font:12px var(--ce-code);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.li .wh{display:flex;gap:4px;margin-left:auto;flex:none;align-items:center}
+.li .cp{font-size:11px;color:var(--ce-warn);font-weight:600;flex:none}
+.det{overflow:hidden;display:flex;flex-direction:column;min-height:0}
+.lib{grid-template-rows:minmax(0,1fr)} .lst,.fac{min-height:0}
+.detb{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column}
+.det .ask{flex:none;max-height:40%;overflow:auto}
+.dh{padding:14px 16px 10px;border-bottom:1px solid var(--ce-rule)}
+.dh h2{font:500 18px/1.2 var(--ce-code);margin:5px 0 3px;overflow-wrap:anywhere}
+.ds{padding:10px 16px;border-bottom:1px solid var(--ce-rule)}
+.ds h5{font:600 10.5px var(--ce-ui);text-transform:uppercase;letter-spacing:.07em;color:var(--ce-ink3);margin:0 0 7px;display:flex;align-items:center;gap:8px}
+.copy{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:3px 10px;align-items:center;padding:6px 0;border-bottom:1px solid var(--ce-rule)}
+.copy:last-child{border-bottom:0}
+.copy .pth{font:11.5px var(--ce-code);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
+.copy .pth:hover{text-decoration:underline}
+.copy .meta{grid-column:2/4;font-size:11px;color:var(--ce-ink3)}
+.copy input[type=radio]{margin:0}
+.diff{font:11px/1.5 var(--ce-code);background:var(--agent-code-bg,var(--ce-raised));border:1px solid var(--ce-rule);border-radius:6px;padding:6px 0;max-height:360px;overflow:auto}
+.diff div{padding:0 10px;white-space:pre-wrap;overflow-wrap:anywhere}
+.diff .a{background:color-mix(in srgb,var(--ce-ok) 14%,transparent)}
+.diff .r{background:color-mix(in srgb,var(--ce-err) 13%,transparent)}
+.diff .s{color:var(--ce-ink3);font-style:italic}
+.fld{display:grid;grid-template-columns:88px minmax(0,1fr);gap:6px 10px;align-items:start;font-size:12px}
+.fld label{color:var(--ce-ink3);padding-top:5px}
+.fld input,.fld textarea{font:12px/1.45 var(--ce-code);padding:5px 8px;border-radius:5px;border:1px solid var(--ce-rule2);background:var(--ce-input);color:var(--ce-ink);width:100%;resize:vertical}
+.fld textarea{min-height:110px}
+.fld input:read-only,.fld textarea:read-only{background:var(--ce-raised);color:var(--ce-ink2)}
+.fld .hint{grid-column:2;font-size:11px;color:var(--ce-ink3);margin-top:-2px}
+.dact{display:flex;gap:8px;flex-wrap:wrap;padding:10px 16px;border-top:1px solid var(--ce-rule);background:var(--ce-raised);flex:none}
+.preview{font:11.5px/1.5 var(--ce-code);white-space:pre-wrap;overflow-wrap:anywhere;max-height:280px;overflow:auto;background:var(--agent-code-bg,var(--ce-raised));border:1px solid var(--ce-rule);border-radius:6px;padding:8px 10px;color:var(--ce-ink2)}
+
+/* toast + settings */
+.toast{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);background:var(--ce-ink);color:var(--ce-bg);border-radius:8px;padding:8px 10px 8px 14px;display:flex;gap:12px;align-items:center;font-size:12.5px;box-shadow:0 6px 24px rgba(0,0,0,.25);z-index:20;max-width:min(680px,calc(100vw - 32px))}
+.toast.err{background:var(--ce-err);color:#fff}
+.toast .btn{background:transparent;color:inherit;border-color:color-mix(in srgb,currentColor 40%,transparent)}
+.pop{position:absolute;right:14px;top:44px;width:360px;padding:12px 14px;z-index:10;box-shadow:0 8px 28px rgba(0,0,0,.18)}
+.pop textarea{width:100%;font:12px/1.5 var(--ce-code);min-height:70px;padding:6px 8px;border-radius:5px;border:1px solid var(--ce-rule2);background:var(--ce-input);color:var(--ce-ink);margin:6px 0 8px}
+/* agent lens */
+.seg{display:inline-flex;border:1px solid var(--ce-rule2);border-radius:7px;overflow:hidden;margin:6px 0;flex:none}
+.seg button{appearance:none;border:0;background:none;padding:4px 10px;font-size:12px;color:var(--ce-ink2);cursor:pointer;border-right:1px solid var(--ce-rule2);white-space:nowrap}
+.seg button:last-child{border-right:0}
+.seg button:hover{background:var(--ce-hover)}
+.seg button.on{background:var(--ce-ink);color:var(--ce-bg)}
+.cmp{display:flex;align-items:center;gap:7px;min-width:0}
+.cmpf{font:11px var(--ce-code);color:var(--ce-ink2);overflow:hidden;text-overflow:ellipsis}
+.cmp .w{color:var(--ce-warn);font-size:11px;font-weight:600}
+.agree{font-size:11.5px}
+.agree.differ,.agree.missing{color:var(--ce-warn)}
+.agree.same{color:var(--ce-ok)}
+.agree.none{color:var(--ce-ink3)}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:10px}
+.cols .panel{padding:12px 14px;display:flex;flex-direction:column;gap:8px}
+.cols h3{font:600 15px var(--ce-read);margin:0;display:flex;align-items:center;gap:8px}
+.cols .sect{font:600 10px var(--ce-ui);letter-spacing:.07em;text-transform:uppercase;color:var(--ce-ink3);margin-top:4px}
+.badge.built-in{background:var(--ce-raised);color:var(--ce-ink3)}
+.rd{font:600 9.5px var(--ce-ui);letter-spacing:.03em;padding:2px 5px;border-radius:3px;border:1px solid var(--ce-rule2);color:var(--ce-ink2);white-space:nowrap}
+/* ascii diagrams: one face for every glyph, so box-drawing lines up */
+.md pre.art,.preview pre.art{font-family:Menlo,"SF Mono",Monaco,"Courier New",monospace;line-height:1.3;letter-spacing:0}
+.seg button:disabled{opacity:.4;cursor:default}
+.seg button:disabled:hover{background:none}
+.ask{border-top:1px solid var(--ce-rule);padding:10px 16px 12px;background:var(--ce-raised);display:flex;flex-direction:column;gap:6px}
+.ask textarea{font:12.5px/1.45 var(--ce-ui);padding:6px 8px;border-radius:6px;border:1px solid var(--ce-rule2);background:var(--ce-input);color:var(--ce-ink);min-height:54px;resize:vertical;width:100%}
+.ask .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.ask select{font:12px var(--ce-ui);padding:3px 6px;border-radius:5px;border:1px solid var(--ce-rule2);background:var(--ce-input);color:var(--ce-ink);max-width:100%}
+.chip[data-lib],.chip[data-open]{cursor:pointer}
+.chip[data-lib]:hover,.chip[data-open]:hover{box-shadow:inset 0 0 0 1px var(--ce-rule2);color:var(--ce-ink)}
+.tool{padding:6px 0;border-bottom:1px solid var(--ce-rule)}
+.tool:last-child{border-bottom:0}
+.tool b{font:500 12px var(--ce-code)}
+.tool div{font-size:11.5px;color:var(--ce-ink2);margin-top:1px}
+.pvwrap{flex:1 0 auto;display:flex;flex-direction:column}
+/* resizable columns */
+.split{cursor:col-resize;position:relative;align-self:stretch;min-height:40px;touch-action:none}
+.split::after{content:"";position:absolute;top:0;bottom:0;left:50%;width:1px;transform:translateX(-50%);background:transparent;transition:background .12s}
+.split:hover::after,.split.drag::after{background:var(--ce-accent);width:2px}
+body.resizing{cursor:col-resize;user-select:none}
+.seq{list-style:none;margin:6px 0 0;padding:0;counter-reset:seq}
+.seq li{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:6px;align-items:baseline;font-size:12px;padding:3px 0;border-bottom:1px solid var(--ce-rule)}
+.seq li:last-child{border-bottom:0}
+.seq li::before{counter-increment:seq;content:counter(seq);font:11px var(--ce-code);color:var(--ce-ink3);text-align:right}
+.seq li.plain::before{content:"·"}
+.seq .nm{font:11.5px var(--ce-code);overflow-wrap:anywhere}
+.seq .ok{color:var(--ce-ok);font-size:11px;white-space:nowrap}.seq .no{color:var(--ce-warn);font-size:11px;white-space:nowrap}
+.how{font-size:11px;color:var(--ce-ink2);margin-top:6px;line-height:1.4}
+/* ask dialog */
+.askm{position:fixed;left:50%;top:14vh;transform:translateX(-50%);width:min(620px,92vw);z-index:32;box-shadow:0 18px 60px rgba(0,0,0,.25);overflow:hidden}
+.askm.ask{border-top:1px solid var(--ce-rule);padding:14px 16px 14px;gap:8px;background:var(--ce-surface)}
+.askm textarea{min-height:150px}
+/* agent cards in the side-by-side stack open that agent's stack */
+.lenscard{cursor:pointer;transition:border-color .12s,box-shadow .12s}
+.lenscard:hover{border-color:var(--ce-rule2);box-shadow:0 2px 10px rgba(0,0,0,.06)}
+.linkstate{font-size:11.5px;color:var(--ce-ink2);white-space:nowrap;max-width:220px;overflow:hidden;text-overflow:ellipsis}
+.linkstate.off{color:var(--ce-warn)}
+.nav{display:flex;align-items:center;gap:0;margin:0 -6px}
+.nav .btn{font-size:18px;line-height:1;height:28px;width:28px;padding:0 0 2px;display:grid;place-items:center;color:var(--ce-ink)}
+.nav .btn:disabled{color:var(--ce-ink3);opacity:.45}
+#stackAsk{border-radius:var(--ce-r)}
+/* reader */
+.scrim{position:fixed;inset:0;background:rgba(0,0,0,.14);z-index:29}
+.reader{position:fixed;top:0;right:0;bottom:0;width:min(780px,94vw);background:var(--ce-surface);border-left:1px solid var(--ce-rule);box-shadow:-10px 0 40px rgba(0,0,0,.18);z-index:30;display:flex;flex-direction:column}
+.reader .ask{border-top:1px solid var(--ce-rule)}
+.rh{padding:12px 16px 10px;border-bottom:1px solid var(--ce-rule);display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap}
+.rh .t{flex:1;min-width:240px}
+.rh .t h2{font:600 15px var(--ce-code);margin:3px 0 2px;overflow-wrap:anywhere}
+.rb{overflow:auto;padding:14px 24px 48px;flex:1}
+.rb.item{padding:0;overflow:hidden;display:flex;flex-direction:column}
+.rb.item>.det{flex:1;min-height:0}
+.rb.item .dh{display:none}
+.md{font:14px/1.6 var(--ce-read);color:var(--ce-ink);max-width:76ch}
+.md h1,.md h2,.md h3,.md h4,.md h5{line-height:1.25;margin:1.3em 0 .45em}
+.md h1{font-size:22px}.md h2{font-size:18px}.md h3{font-size:15.5px}.md h4,.md h5{font-size:14px}
+.md>:first-child{margin-top:0}
+.md p{margin:.55em 0}.md ul,.md ol{margin:.4em 0 .6em;padding-left:1.4em}.md li{margin:.15em 0}
+.md code{font:12px var(--ce-code);background:var(--ce-raised);padding:1px 4px;border-radius:3px}
+.md pre{font:12px/1.5 var(--ce-code);background:var(--agent-code-bg,var(--ce-raised));color:var(--agent-code-fg,var(--ce-ink));padding:9px 11px;border-radius:6px;overflow:auto;white-space:pre}
+.md pre.fm{color:var(--ce-ink3)}
+.md blockquote{margin:.6em 0;padding:2px 12px;border-left:3px solid var(--ce-rule2);color:var(--ce-ink2)}
+.md table{border-collapse:collapse;font-size:12.5px;margin:.6em 0}.md th,.md td{border:1px solid var(--ce-rule);padding:4px 8px;text-align:left;vertical-align:top}
+.md hr{border:0;border-top:1px solid var(--ce-rule);margin:1.2em 0}
+.md .mdimp{font:12.5px var(--ce-code);color:var(--ce-accent);cursor:pointer;padding:1px 0}
+.md .mdimp:hover{text-decoration:underline}
+.md .mdlink{color:var(--ce-accent)}
+/* Narrow windows: side panels go under the main column instead of being squeezed beside it.
+   Kept last so it wins over the column rules above. */
+@media (max-width:1100px){.mapbody,.stackbody{grid-template-columns:minmax(0,1fr)!important}.insp,.side{position:static!important;margin-top:12px}.mapbody>.split,.stackbody>.split{display:none}}
+/* Phone, portrait. */
+@media (max-width:640px){
+  .view{padding:10px}
+  .bar{padding:0 10px;gap:0 8px;position:static}
+  .bar h1{font-size:15px;margin-right:0}
+  .bar .status,.linkstate{display:none}
+  .tabs button{padding:0 9px;min-height:40px}
+  .seg button{padding:4px 8px;font-size:11.5px}
+  .pop{right:10px;width:calc(100vw - 20px)}
+  /* Map: the table keeps its columns and scrolls sideways, repo names pinned on the left. */
+  .mx col:first-child{width:150px!important}
+  table.mx{min-width:760px}
+  .mx td.rn,.mx th:first-child{position:sticky;left:0;z-index:1;background:var(--ce-surface);box-shadow:1px 0 0 var(--ce-rule)}
+  .mx tr.grp td{position:sticky;left:0}
+  .mx tr.hl td.rn{box-shadow:inset 3px 0 0 var(--ce-accent),1px 0 0 var(--ce-rule)}
+  .rnote{display:none}
+  .legend{font-size:11px}
+  /* Stack: a layer's title sits above its contents, each row's label above its chips. */
+  .pick h2{font-size:16px}
+  .pick select{flex:1;min-width:0}
+  .pick .mono{display:none}
+  .layer{grid-template-columns:minmax(0,1fr)}
+  .lh{border-right:0;border-bottom:1px solid var(--ce-rule);padding:9px 12px}
+  .layer.empty .lh{border-bottom-style:dashed}
+  .lh .w{display:none}
+  .lc{padding:8px 12px}
+  .lrow{grid-template-columns:minmax(0,1fr) auto;gap:4px 8px}
+  .lrow .k{grid-column:1/-1;font-size:11px;color:var(--ce-ink3)}
+  .lrow .k:empty,.lrow .k:has(.kd:only-child){display:none}
+  .cols{grid-template-columns:minmax(0,1fr)}
+  /* Library: filters scroll as one row of pills; picking an item opens it in the shelf. */
+  .lib{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto;height:auto;min-height:0;overflow:visible}
+  .lib>.split,.lib>.det{display:none}
+  .fac{display:flex;flex-wrap:nowrap;overflow-x:auto;gap:5px;padding:8px;border-bottom:1px solid var(--ce-rule);scrollbar-width:none}
+  .fac h4{display:none}
+  .fi{flex:none;border:1px solid var(--ce-rule2);border-radius:999px;padding:3px 10px;background:var(--ce-surface)}
+  .fi .ct{margin-left:4px}
+  .lstb{overflow:visible}
+  .li .wh .badge:nth-child(n+2){display:none}
+  /* The shelf and dialogs take the whole screen. */
+  .reader{width:100vw;border-left:0}
+  .rh{padding:10px 12px}
+  .rh .t{min-width:0;flex-basis:100%;order:-1}
+  .rb{padding:12px 14px 40px}
+  .md{font-size:13.5px}
+  .askm{top:6vh;width:calc(100vw - 16px)}
+  .toast{bottom:10px;max-width:calc(100vw - 20px)}
+}
+</style>
+</head>
+<body>
+<header class="bar">
+  <div class="nav"><button class="btn ghost" id="navBack" type="button" title="Back (⌘[)" disabled>‹</button><button class="btn ghost" id="navFwd" type="button" title="Forward (⌘])" disabled>›</button></div>
+  <h1>Context Inspector</h1>
+  <nav class="tabs" id="tabs">
+    <button data-tab="map" class="on">Map</button>
+    <button data-tab="stack">Stack</button>
+    <button data-tab="lib">Library</button>
+  </nav>
+  <div class="seg" id="agentSeg" title="Whose context to show"></div>
+  <span class="sp"></span>
+  <span class="status" id="status"></span>
+  <span class="linkstate" id="linkState"></span>
+  <button class="btn ghost" id="link" type="button">Connect to agent…</button>
+  <button class="btn ghost" id="rootsBtn" type="button">Folders…</button>
+  <button class="btn" id="rescan" type="button">Rescan</button>
+</header>
+<div class="panel pop" id="pop" hidden>
+  <div class="eyebrow">More folders to scan</div>
+  <textarea id="rootsTa" spellcheck="false"></textarea>
+  <div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn ghost" type="button" id="popCancel">Cancel</button><button class="btn pri" type="button" id="popSave">Save and rescan</button></div>
+  <p class="dim" style="font-size:11.5px;margin:8px 0 0">Your Starling projects are always scanned. Add a folder per line to also scan every git repo directly inside it. <span class="mono">&lt;repo&gt;.worktrees</span> folders are counted on their repo, not listed.</p>
+</div>
+
+<div class="cover" id="cover"><div class="card"><h2>Scanning…</h2></div></div>
+
+<section class="view" id="v-map">
+  <div class="mapbody">
+    <div>
+      <div class="mxwrap"><table class="mx" id="mx"></table></div>
+      <div class="legend" id="legend">
+        <span><span class="n">16</span>own</span>
+        <span><span class="inh">+20</span>from a plugin</span>
+        <span><span class="tb warn"><i style="--v:.35"></i></span>over 8k tokens at session start</span>
+        <span><b style="color:var(--ce-warn)">⚠</b>diverging or broken import</span>
+        <span><span class="chip warn">2 versions</span>shared file, contents differ</span>
+        <span>Groups are inferred from shared plugins, imports, skills, servers and hooks.</span>
+      </div>
+    </div>
+    <div class="split" data-split="inspw" data-side="right" data-min="260" data-max="760" title="Drag to resize"></div>
+    <aside class="panel insp" id="insp"></aside>
+  </div>
+</section>
+
+<section class="view" id="v-stack">
+  <div class="pick" id="pick"></div>
+  <div class="stackbody">
+    <div id="stack"></div>
+    <div class="split" data-split="sidew" data-side="right" data-min="240" data-max="720" title="Drag to resize"></div>
+    <div class="side" id="side"></div>
+  </div>
+</section>
+
+<section class="view" id="v-lib">
+  <div class="lib">
+    <div class="fac" id="fac"></div>
+    <div class="split" data-split="facw" data-side="left" data-min="140" data-max="360" title="Drag to resize"></div>
+    <div class="lst">
+      <div class="lsth"><input class="srch" id="q" placeholder="Filter by name…"><span class="dim" id="lcount" style="font-size:11.5px"></span></div>
+      <div class="lstb" id="lst"></div>
+    </div>
+    <div class="split" data-split="detw" data-side="right" data-min="300" data-max="1100" title="Drag to resize"></div>
+    <div class="det" id="det"></div>
+  </div>
+</section>
+
+<div class="scrim" id="scrim" hidden></div>
+<aside class="reader" id="reader" hidden><div class="rh" id="readerHead"></div><div class="rb" id="readerBody"></div><div class="ask" id="readerAsk"></div></aside>
+<div class="scrim" id="askScrim" hidden style="z-index:31"></div>
+<div class="panel askm ask" id="askModal" hidden></div>
+<div class="toast" id="toast" hidden></div>
+
+<script>
+// Runs even if the main script below fails to parse, so a broken build says so instead of sitting on "Scanning…".
+addEventListener('error',e=>{if(window.__ciStarted)return;const c=document.getElementById('cover');if(c)c.innerHTML='<div class="card"><h2>Context Inspector failed to start</h2><p></p></div>',c.querySelector('p').textContent=(e.message||'Script error')+(e.lineno?' (line '+e.lineno+')':'')});
+</script>
+<script>
+window.__ciStarted=true;
+(function(){
+const $=s=>document.querySelector(s);
+addEventListener('error',e=>{try{toast('Something broke: '+e.message,true)}catch{}});
+addEventListener('unhandledrejection',e=>{try{toast('Something broke: '+(e.reason?.message||e.reason),true)}catch{}});
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fk=t=>t>=1000?(t/1000).toFixed(t>=10000?0:1).replace(/\.0$/,'')+'k':String(t);
+const tokOf=b=>Math.round(b/4);
+const HEAVY=8000;
+const K=[{k:'md',label:'Instructions'},{k:'skill',label:'Skills'},{k:'agent',label:'Agents · cmds'},{k:'plugin',label:'Plugins'},{k:'mcp',label:'MCP'},{k:'hook',label:'Hooks'},{k:'mem',label:'Memory'}];
+const INSTR=new Set(['CLAUDE.md','AGENTS.md','CLAUDE.local.md','.claude/CLAUDE.md']);
+
+let S=null;            // the raw scan
+let M=null;            // the model built from it
+const st=Object.assign({tab:'map',agent:'all',sel:{r:null,k:'md'},stack:null,lib:{kind:'skill',scope:null,flag:null,q:'',sel:null},open:{}},(slate.readState().ui)||{});
+const save=()=>{try{slate.writeState('ui',{tab:st.tab,agent:st.agent,sel:st.sel,stack:st.stack,lib:{...st.lib,q:''},open:st.open})}catch{}};
+// Extra folders to scan, on top of your Starling projects (which are always scanned).
+const roots=()=>slate.readState().roots||[];
+
+/* ── talking to the helper ── */
+const call=(op,input)=>slate.backend.call(op,{roots:roots(),...(input||{})});
+function cover(title,body,action){
+  const c=$('#cover');c.hidden=false;document.querySelectorAll('.view').forEach(v=>v.classList.remove('on'));
+  c.innerHTML=`<div class="card"><h2>${esc(title)}</h2>${body?`<p>${esc(body)}</p>`:''}${action?'<button class="btn pri" type="button" id="coverBtn">'+esc(action)+'</button>':''}</div>`;
+  if(action)$('#coverBtn').onclick=()=>load(true);
+}
+let loading=false,loadSeq=0;
+// What Starling says the helper is doing, in words, while the first scan waits on it.
+const helperState=()=>{try{return slate.backend.state?.()?.state||null}catch{return null}};
+const helperWords=(s)=>({starting:'Starting the helper…',ready:null,running:null,'awaiting-approval':'Waiting for your OK to run the helper (Slate Manager → Program).','not-approved':'Waiting for your OK to run the helper (Slate Manager → Program).',
+  disabled:'The helper is disabled in Slate Manager.',parked:'The helper crashed repeatedly and Starling stopped restarting it.','crash-loop':'The helper crashed repeatedly and Starling stopped restarting it.',stopped:'The helper is stopped.'})[s]??(s?`Helper: ${s}`:null);
+addEventListener('slate:backend-state',()=>{if(loading&&!S){const w=helperWords(helperState());cover('Scanning…',w||'Reading ~/.claude and your Starling projects'+(roots().length?' and every repo in '+roots().join(', '):'')+'.')}});
+async function load(force){
+  if(loading&&!force)return;loading=true;const my=++loadSeq;
+  if(!slate.backend){cover("Can't run here","This build of Starling has no slate packages.");loading=false;return}
+  if(!S)cover('Scanning…',helperWords(helperState())||'Reading ~/.claude and your Starling projects'+(roots().length?' and every repo in '+roots().join(', '):'')+'.');
+  $('#status').textContent='Scanning…';
+  try{
+    // A scan takes seconds. If the helper hasn't answered in 45, it isn't going to; say so instead of spinning.
+    const result=await Promise.race([call('scan',{roots:roots()}),new Promise((_,rej)=>setTimeout(()=>rej(Object.assign(new Error('no answer'),{code:'slow'})),45000))]);
+    if(my!==loadSeq)return;
+    S=result;
+    // Rescan asks MCP servers afresh; an ordinary refresh after an edit keeps what was measured.
+    if(force){for(const k in mcpSeen)delete mcpSeen[k];for(const k in mcpDone)delete mcpDone[k]}
+    M=build(S);
+    $('#cover').hidden=true;
+    if(!st.sel.r||!M.byId[st.sel.r])st.sel={r:M.firstFlagged||M.repos[0]?.id,k:'md'};
+    if(st.agent==='all'&&!(st.sel.k==='agree'||st.sel.k.startsWith('ag:')))st.sel.k='agree';
+    if(st.agent!=='all'&&st.agent!=='claude')st.sel.k='ag:'+st.agent;
+    if(!st.stack||!M.byId[st.stack])st.stack=st.sel.r;
+    render();
+  }catch(e){
+    if(my!==loadSeq)return;
+    const hs=helperState();
+    if(e.code==='slow'){cover("The helper isn't answering",`Starling reports it as ${hs?`"${hs}"`:'not running'}. Try again; if that doesn't help, reload the slate (right-click its tab → Reload).`,'Try again');$('#status').textContent='';return}
+    const msg={'not-approved':['Context Inspector needs your OK','This slate runs a small Node program that reads ~/.claude and your repos, and edits settings.json and skill frontmatter when you ask it to. Approve it to scan.'],
+      'no-runtime':['Node.js not found','The helper is a Node program; install Node to run it.']}[e.code]||["Couldn't scan",`${e.message||e} (${e.code||'error'})`];
+    cover(msg[0],msg[1],'Try again');$('#status').textContent='';
+  }finally{if(my===loadSeq)loading=false}
+}
+
+/* ── the model: rows, groups, items, flags ── */
+function build(S){
+  const P=S.plugins, U=S.user;
+  const pluginOn=(r)=>r.plugins.filter(p=>p.on).map(p=>p.key);
+  const repoRow=(r)=>{
+    // Claude Code reads the CLAUDE.md files and what they @import; AGENTS.md only when something imports it.
+    const loadedFiles=r.instructions.filter(f=>f.rel!=='AGENTS.md');
+    const imports=loadedFiles.flatMap(f=>f.imports.map(i=>({...i,from:f.rel})));
+    const seen=new Set(loadedFiles.map(f=>f.abs));
+    // Rules without paths: load at startup; a rule that's also @imported loads once.
+    const startupRules=(r.rules||[]).filter(x=>x.startup);
+    const mdBytes=loadedFiles.reduce((a,f)=>a+f.bytes,0)+imports.filter(i=>i.exists&&!seen.has(i.abs)&&seen.add(i.abs)).reduce((a,i)=>a+i.bytes,0)+startupRules.filter(x=>!seen.has(x.abs)&&seen.add(x.abs)).reduce((a,x)=>a+x.bytes,0);
+    const files=r.instructions.map(f=>({...f,loaded:f.rel!=='AGENTS.md'||imports.some(i=>i.abs===f.abs),viaImport:f.rel==='AGENTS.md'&&imports.some(i=>i.abs===f.abs)}));
+    return {id:r.id,name:r.name,path:r.path,abs:r.abs,type:'repo',raw:r,
+      md:{tok:tokOf(mdBytes),files,imports,rules:r.rules||[],loaded:loadedFiles.length>0||startupRules.length>0},
+      skill:r.skills,agent:[...r.agents,...r.commands],plugin:r.plugins,mcp:r.mcp,hook:r.hooks,
+      mem:r.memory,wt:r.worktrees,local:r.local,settings:r.settings,on:pluginOn(r)};
+  };
+  const you={id:'@you',name:'You',path:'~/.claude',type:'user',raw:U,
+    md:{tok:tokOf(U.instructions.reduce((a,f)=>a+f.bytes,0)+(U.rules||[]).filter(x=>x.startup).reduce((a,x)=>a+x.bytes,0)),files:U.instructions.map(f=>({...f,loaded:true})),imports:[],rules:U.rules||[],loaded:true},
+    skill:U.skills,agent:[...U.agents,...U.commands,...U.styles],plugin:U.plugins,mcp:U.mcp,hook:U.hooks,mem:null,on:pluginOn(U)};
+  const starling={id:'@starling',name:'Starling',path:'added to every session',type:'starling',md:null,skill:[],agent:[],plugin:[],mcp:S.starling.mcp.map(n=>({name:n,source:'starling'})),hook:[],mem:null,on:[]};
+  const account={id:'@account',name:'claude.ai account',path:'connectors',type:'starling',md:null,skill:[],agent:[],plugin:[],mcp:(S.agents?.claude?.connectors||[]).map(c=>({name:c.name,source:'claude.ai',status:c.status})),hook:[],mem:null,on:[]};
+  const repos=S.repos.map(repoRow);
+  const byId={};[you,starling,account,...repos].forEach(r=>byId[r.id]=r);
+
+  // Shared imports: same path under the repo, not an instruction file itself.
+  const sharedImp=(r)=>r.md.imports.filter(i=>i.exists&&!INSTR.has(i.shared));
+  // A repo's sources of context that could be in common with another's.
+  const srcs=(r)=>[
+    ...r.on.map(k=>({key:'plugin:'+k,label:k.split('@')[0]+' plugin',kind:'plugin',ext:true})),
+    ...sharedImp(r).map(i=>({key:'import:'+i.shared,label:'@'+i.shared,kind:'md',ver:i.hash})),
+    ...r.skill.map(s=>({key:'skill:'+s.name,label:s.name+' skill',kind:'skill',ver:s.hash})),
+    ...r.agent.map(s=>({key:s.kind+':'+s.name,label:(s.kind==='command'?'/':'')+s.name,kind:'agent',ver:s.hash})),
+    ...r.mcp.map(m=>({key:'mcp:'+m.name,label:m.name+' server',kind:'mcp'})),
+    ...r.hook.map(h=>({key:'hook:'+h.name,label:h.name+' hook',kind:'hook'})),
+  ];
+  const freq={};repos.forEach(r=>new Set(srcs(r).map(s=>s.key)).forEach(k=>freq[k]=(freq[k]||0)+1));
+  const sig=(r)=>{const seen=new Set();return srcs(r).filter(s=>(s.ext||freq[s.key]>1)&&!seen.has(s.key)&&seen.add(s.key))};
+  const weight=(r)=>r.md.tok/500+r.skill.length+r.agent.length+r.hook.length+r.mcp.length+(r.mem?.files.length||0);
+  const gm={};
+  repos.forEach(r=>{const s=sig(r),k=s.map(x=>x.key).sort().join('|')||'base';(gm[k]=gm[k]||{id:k,items:s,rows:[]}).rows.push(r)});
+  Object.values(gm).forEach(g=>{g.rows.sort((a,b)=>weight(b)-weight(a));g.vers={};
+    g.rows.forEach(r=>srcs(r).forEach(s=>{if(s.ver&&g.items.some(i=>i.key===s.key)){(g.vers[s.key]=g.vers[s.key]||{})[s.ver]=((g.vers[s.key]||{})[s.ver]||0)+1}}));
+    g.drift=Object.entries(g.vers).filter(([k,v])=>Object.keys(v).length>1).map(([k,v])=>({key:k,versions:v}));
+    if(st.open[g.id]===undefined)st.open[g.id]=g.id!=='base';});
+  const groups=[{id:'@all',fixed:true,rows:account.mcp.length?[you,starling,account]:[you,starling],items:[],drift:[]}].concat(Object.values(gm).sort((a,b)=>(a.id==='base')-(b.id==='base')||b.rows.length-a.rows.length||b.items.length-a.items.length));
+  if(st.open['@all']===undefined)st.open['@all']=true;
+  const RG={};groups.forEach(g=>g.rows.forEach(r=>RG[r.id]=g));
+
+  // Per-row flags.
+  repos.forEach(r=>{
+    const g=RG[r.id];
+    r.drift=g.drift.filter(d=>srcs(r).some(s=>s.key===d.key)).map(d=>{const mine=srcs(r).find(s=>s.key===d.key);return {...d,mine:mine.ver,label:mine.label}});
+    r.broken=r.md.imports.filter(i=>!i.exists);
+    r.heavy=r.md.tok>HEAVY;
+  });
+
+  // Library items: every copy of every thing, filed by kind + name.
+  const items={};
+  const add=(kind,name,copy)=>{const key=kind+':'+name;(items[key]=items[key]||{key,kind,name,copies:[]}).copies.push(copy)};
+  const loadsPlugin=(key)=>repos.filter(r=>r.on.includes(key)).map(r=>r.id).concat(you.on.includes(key)?['every repo']:[]);
+  for(const it of U.skills)add('skill',it.name,{...it,scope:'user',where:'You',loads:['every repo']});
+  for(const it of [...U.agents,...U.commands,...U.styles])add(it.kind,it.name,{...it,scope:'user',where:'You',loads:['every repo']});
+  for(const r of repos){
+    for(const it of r.skill)add('skill',it.name,{...it,scope:'repo',where:r.id,loads:[r.id]});
+    for(const it of r.agent)add(it.kind,it.name,{...it,scope:'repo',where:r.id,loads:[r.id]});
+    for(const f of r.md.files)add('md',r.id+'/'+f.rel,{...f,scope:'repo',where:r.id,loads:f.loaded?[r.id+(r.wt?` + ${r.wt} worktrees`:'')+(f.viaImport?' (through CLAUDE.md)':'')]:[],notLoaded:!f.loaded,tok:f.loaded&&!f.viaImport?tokOf(f.bytes+f.imports.filter(i=>i.exists).reduce((a,i)=>a+i.bytes,0)):0,stub:f.stub});
+    for(const x of r.md.rules)add('md',r.id+'/'+x.rel,{...x,scope:'repo',where:r.id,loads:x.startup?[r.id+(r.wt?` + ${r.wt} worktrees`:'')]:[],pathScoped:x.paths,tok:x.startup?tokOf(x.bytes):0});
+    for(const i of sharedImp(r))if(freq['import:'+i.shared]>1)add('md','@'+i.shared,{...i,scope:'repo',where:r.id,loads:[r.id],file:i.file,abs:i.abs});
+    for(const i of r.broken)add('md','@'+i.ref,{...i,scope:'repo',where:r.id,loads:[],broken:true});
+    for(const m of r.mcp)add('mcp',m.name,{...m,scope:'repo',where:r.id,loads:[r.id],file:m.source==='.mcp.json'?r.path+'/.mcp.json':'~/.claude.json → projects'});
+    for(const h of r.hook)add('hook',h.name,{...h,scope:'repo',where:r.id,loads:[r.id],file:r.path+'/.claude/'+h.source});
+    if(r.mem.files.length)add('mem',r.id,{scope:'repo',where:r.id,loads:[r.id],file:r.mem.dir,abs:r.mem.abs,n:r.mem.files.length,files:r.mem.files});
+  }
+  for(const m of U.mcp)add('mcp',m.name,{...m,scope:'user',where:'You',loads:['every repo'],file:'~/.claude.json → mcpServers'});
+  for(const n of S.starling.mcp)add('mcp',n,{scope:'starling',where:'Starling',loads:['every repo'],file:'added by Starling'});
+  for(const c of (S.agents?.claude?.connectors||[]))add('mcp',c.name,{scope:'user',where:'claude.ai',loads:['every repo'],file:'claude.ai connector',connector:true,status:c.status});
+  for(const x of (U.rules||[]))add('md','~/.claude/'+x.rel,{...x,scope:'user',where:'You',loads:x.startup?['every repo']:[],pathScoped:x.paths,tok:x.startup?tokOf(x.bytes):0});
+  for(const f of U.instructions)add('md','~/.claude/CLAUDE.md',{...f,scope:'user',where:'You',loads:['every repo'],tok:tokOf(f.bytes)});
+  for(const [key,p] of Object.entries(P)){
+    const c=p.contents;if(!c)continue;const loads=loadsPlugin(key);
+    for(const it of c.skills)add('skill',it.name,{...it,scope:'plugin',where:p.name,plugin:key,loads});
+    for(const it of [...c.agents,...c.commands,...c.styles])add(it.kind,it.name,{...it,scope:'plugin',where:p.name,plugin:key,loads});
+    for(const h of c.hooks)add('hook',h.name,{...h,scope:'plugin',where:p.name,plugin:key,loads,file:p.installPath+'/hooks/hooks.json'});
+  }
+  // Who reads each copy: Claude from the scan above, then Codex and Muse, matched by real
+  // path so a skill symlinked into ~/.agents/skills is one copy read by several agents.
+  const byReal={};
+  Object.values(items).forEach(it=>it.copies.forEach(c=>{c.readers=new Set(c.notLoaded||c.broken||(c.scope==='plugin'&&!c.loads.length)?[]:['claude']);const k=c.real||c.abs;if(k)byReal[k]=c}));
+  const readBy=(agent,kind,s,copy)=>{const k=s.real||s.abs;const c=k&&byReal[k];if(c){c.readers.add(agent);return}
+    const n={...s,...copy,readers:new Set([agent])};add(kind,s.name,n);if(k)byReal[k]=n};
+  const A=S.agents||{};
+  if(A.codex){
+    for(const s of A.codex.skills)readBy('codex','skill',s,{scope:s.scope==='built-in'?'built-in':'user',where:s.scope==='built-in'?'Codex':s.from,loads:['every repo']});
+    for(const f of A.codex.instructions)readBy('codex','md',{...f,name:'~/.codex/'+f.rel},{scope:'user',where:'Codex',loads:['every repo'],tok:tokOf(f.bytes)});
+    for(const r of repos){const R=r.raw.codex;if(!R)continue;
+      for(const s of R.skills)readBy('codex','skill',s,{scope:'repo',where:r.id,loads:[r.id]});
+      for(const f of R.instructions)readBy('codex','md',{...f,name:r.id+'/'+f.rel},{scope:'repo',where:r.id,loads:[r.id],tok:tokOf(f.bytes)});}
+  }
+  if(A.muse){
+    for(const s of A.muse.skills)readBy('muse','skill',s,{scope:s.scope==='built-in'?'built-in':'user',where:s.scope==='built-in'?'Muse':'You',loads:['every repo'],tok:s.tokens});
+    for(const r of repos){const R=r.raw.muse;if(!R)continue;
+      for(const s of R.skills)readBy('muse','skill',s,{scope:'repo',where:r.id,loads:[r.id]});
+      for(const f of R.instructions)readBy('muse','md',{...f,name:r.id+'/'+f.rel},{scope:'repo',where:r.id,loads:[r.id],tok:tokOf(f.bytes)});}
+  }
+  for(const [key,p] of Object.entries(P))add('plugin',key,{scope:'plugin',where:p.name,plugin:key,file:p.docs?.[0]||null,loads:loadsPlugin(key),missing:!!p.missing,readers:new Set(['claude'])});
+  if(A.codex)for(const m of A.codex.mcp)add('mcp',m.name,{name:m.name,scope:m.starling?'starling':'user',where:'Codex',agent:'codex',file:'~/.codex/config.toml',loads:['every repo'],readers:new Set(['codex'])});
+  // Collapse a plugin's hook registered for several matchers into one copy.
+  Object.values(items).forEach(it=>{
+    if(it.kind==='hook'){const seen=new Set();it.copies=it.copies.filter(c=>{const k=c.where+c.event;return !seen.has(k)&&seen.add(k)})}
+    const order={user:0,repo:1,plugin:2,'built-in':3,starling:4};it.copies.sort((a,b)=>order[a.scope]-order[b.scope]);
+    it.dup=['skill','agent','command','style'].includes(it.kind)&&new Set(it.copies.map(c=>c.where)).size>1;
+    it.diverge=it.copies.length>1&&new Set(it.copies.map(c=>c.hash).filter(Boolean)).size>1;
+    it.heavy=it.copies.some(c=>c.tok>HEAVY);
+    it.broken=it.copies.some(c=>c.broken);
+  });
+  const sharedImports=Object.values(items).filter(it=>it.kind==='md'&&it.name.startsWith('@')&&!it.broken);
+  const heaviest=repos.slice().sort((a,b)=>b.md.tok-a.md.tok)[0];
+  const gindex={};groups.forEach(g=>{g.uid=g.id;gindex[g.uid]=g});
+  return {S,you,starling,repos,byId,groups,RG,items,sharedImports,heaviest,srcs,gindex,lensCache:{},
+    firstFlagged:(repos.find(r=>r.drift.length)||heaviest||{}).id,
+    kpi:{shared:groups.filter(g=>!g.fixed&&g.id!=='base').length,base:(gm.base?.rows.length)||0,
+      diverging:sharedImports.filter(i=>i.diverge).length,dups:Object.values(items).filter(i=>i.dup).length,
+      broken:repos.reduce((a,r)=>a+r.broken.length,0),heavy:repos.filter(r=>r.heavy).length}};
+}
+
+/* ── every agent's view of a repo ──
+   Checked by asking each agent in a real repo: Claude reads CLAUDE.md and its @imports;
+   Codex reads AGENTS.md (first 32 KiB) and no CLAUDE.md; Muse reads AGENTS.md, else
+   CLAUDE.md, and only in a folder you have trusted. */
+const AGENT_META={claude:{name:'Claude Code',short:'Claude',tag:'Cl'},codex:{name:'Codex',short:'Codex',tag:'Cx'},muse:{name:'Muse',short:'Muse',tag:'Mu'}};
+const agentsPresent=()=>['claude','codex','muse'].filter(a=>a==='claude'||!!M.S.agents?.[a]);
+const descTokOf=(list)=>list.reduce((a,it)=>a+(it.tokens??(tokOf((it.name||'').length+(it.description||'').length)+6)),0);
+function view(a,r){
+  if(a==='claude'){
+    const files=r.md.files.filter(f=>f.loaded&&!f.viaImport), imps=r.md.imports.filter(i=>i.exists);
+    const P=[...r.on,...M.you.on].map(p=>M.S.plugins[p]?.contents).filter(Boolean);
+    const skills=[...M.you.skill,...r.skill,...P.flatMap(c=>c.skills)];
+    const rules=r.md.rules.filter(x=>x.startup&&!imps.some(i=>i.abs===x.abs));
+    return {agent:a,gate:{ok:true},instr:[...files.map(f=>({rel:f.rel,file:f.file,tok:tokOf(f.bytes),lines:f.lines})),...imps.map(i=>({rel:'@'+i.ref,file:i.file,tok:tokOf(i.bytes),lines:i.lines,imported:true})),...rules.map(x=>({rel:x.rel,file:x.file,tok:tokOf(x.bytes),lines:x.lines,imported:true}))],
+      tok:r.md.tok,keys:new Set([...files.map(f=>f.abs),...imps.map(i=>i.abs),...rules.map(x=>x.abs)]),skills,skillTok:descTokOf(skills),repoSkills:r.skill.map(s=>s.name),
+      mcp:[...M.S.starling.mcp,...M.S.user.mcp.map(m=>m.name),...r.mcp.map(m=>m.name)]};
+  }
+  const G=M.S.agents?.[a],R=r.raw?.[a];if(!G||!R)return null;
+  if(a==='codex'){
+    const files=[...G.instructions,...R.instructions],raw=files.reduce((x,f)=>x+f.bytes,0),skills=[...G.skills,...R.skills];
+    return {agent:a,gate:R.trusted?{ok:true,label:'trusted'}:{ok:true,soft:true,label:'not trusted',note:R.config?'This repo has .codex/config.toml, which Codex ignores until you trust the folder.':''},
+      instr:files.map(f=>({rel:f.rel,file:f.file,tok:tokOf(Math.min(f.bytes,G.docCap)),lines:f.lines})),tok:tokOf(Math.min(raw,G.docCap)),truncated:raw>G.docCap,raw,
+      keys:new Set(files.map(f=>f.abs)),skills,skillTok:descTokOf(skills),repoSkills:R.skills.map(s=>s.name),
+      mcp:[...G.mcp.map(m=>m.name),...(R.trusted?R.mcp.map(m=>m.name):[])]};
+  }
+  const skills=[...G.skills.filter(s=>s.activation!=='off'),...R.skills];
+  return {agent:a,gate:R.trusted?{ok:true,label:'trusted'}:{ok:false,label:'not trusted',note:`Muse loads no project rules or skills here until you trust this folder.${R.wouldRead.length?` Then it would read ${R.wouldRead[0].rel}`:''}${R.wouldSkills.length?`${R.wouldRead.length?' and':' Then it would load'} ${R.wouldSkills.length} project skills`:''}${R.wouldRead.length||R.wouldSkills.length?'.':''}`},
+    instr:R.instructions.map(f=>({rel:f.rel,file:f.file,tok:tokOf(f.bytes),lines:f.lines})),tok:R.instructions.reduce((x,f)=>x+tokOf(f.bytes),0),
+    would:R.wouldRead,wouldSkills:R.wouldSkills,keys:new Set(R.instructions.map(f=>f.abs)),skills,skillTok:descTokOf(skills),repoSkills:R.skills.map(s=>s.name),mcp:null};
+}
+function agreement(r){
+  const vs=agentsPresent().map(a=>view(a,r)).filter(Boolean),loading=vs.filter(v=>v.keys.size),missing=vs.filter(v=>!v.keys.size).map(v=>AGENT_META[v.agent].short);
+  if(!loading.length)return {state:'none',text:'no instructions for any agent'};
+  if(new Set(loading.map(v=>[...v.keys].sort().join('|'))).size>1)return {state:'differ',text:'different instructions'+(missing.length?` · none for ${missing.join(', ')}`:''),missing};
+  if(missing.length)return {state:'missing',text:`none for ${missing.join(', ')}`,missing};
+  return {state:'same',text:'same for every agent'};
+}
+function compareGroups(){
+  if(M.lensCache.all)return M.lensCache.all;
+  const labels={differ:'Agents read different instructions',missing:'Some agents get none',same:'Same instructions for every agent',none:'No instructions for any agent'};
+  const gs=Object.keys(labels).map(k=>({id:k,uid:'cmp:'+k,label:labels[k],rows:M.repos.filter(r=>agreement(r).state===k).sort((a,b)=>b.md.tok-a.md.tok)})).filter(g=>g.rows.length);
+  gs.forEach(g=>{M.gindex[g.uid]=g;if(st.open[g.uid]===undefined)st.open[g.uid]=g.id!=='none'});
+  return M.lensCache.all=gs;
+}
+function lensGroups(a){
+  if(M.lensCache[a])return M.lensCache[a];
+  const rows=M.repos.filter(r=>view(a,r)),src=r=>view(a,r).repoSkills.map(n=>'skill:'+n);
+  const freq={};rows.forEach(r=>new Set(src(r)).forEach(k=>freq[k]=(freq[k]||0)+1));
+  const gm={};
+  rows.forEach(r=>{const s=[...new Set(src(r).filter(k=>freq[k]>1))].sort(),k=s.join('|')||'base';(gm[k]=gm[k]||{id:k,uid:a+':'+k,items:s.map(x=>({kind:'skill',label:x.slice(6)+' skill'})),rows:[],drift:[]}).rows.push(r)});
+  const gs=Object.values(gm).sort((x,y)=>(x.id==='base')-(y.id==='base')||y.rows.length-x.rows.length);
+  gs.forEach(g=>{g.rows.sort((x,y)=>view(a,y).tok-view(a,x).tok||x.name.localeCompare(y.name));M.gindex[g.uid]=g;if(st.open[g.uid]===undefined)st.open[g.uid]=true});
+  return M.lensCache[a]=gs;
+}
+function setLens(a){
+  st.agent=a;
+  if(a==='all')st.sel={r:st.sel.r,k:st.sel.k==='agree'||st.sel.k.startsWith('ag:')?st.sel.k:'agree'};
+  else if(a==='claude')st.sel={r:st.sel.r,k:st.sel.k.startsWith('ag:')||st.sel.k==='agree'?'md':st.sel.k};
+  else st.sel={r:st.sel.r,k:'ag:'+a};
+  if(M.byId[st.sel.r]?.type&&M.byId[st.sel.r].type!=='repo'&&a!=='claude')st.sel.r=M.repos[0].id;
+  save();renderSeg();renderMap();renderStack();renderLib();
+}
+function renderSeg(){
+  const have=agentsPresent(),old=!M.S.agents;
+  $('#agentSeg').innerHTML=['all','claude','codex','muse'].map(a=>{const ok=a==='all'?have.length>1:have.includes(a);
+    const why=old?'The helper is out of date: approve the new version in Slate Manager, then Rescan.':`${a==='all'?'Only one agent':AGENT_META[a].name+' was'} not found on this machine.`;
+    return `<button type="button" data-lens="${a}" class="${st.agent===a?'on':''}" ${ok?'':`disabled title="${esc(why)}"`}>${a==='all'?'All agents':AGENT_META[a].name}</button>`}).join('');
+  if(old)$('#status').textContent='Helper out of date · approve it in Slate Manager, then Rescan';
+}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-lens]');if(!b||b.disabled||!M)return;
+  // A click on something inside the card that does its own thing (a file, a chip, a button) isn't a click on the card.
+  const inner=e.target.closest('[data-open],[data-lib],[data-edit],[data-ask],[data-check],[data-more],[data-plugin],summary,button,a');
+  if(inner&&inner!==b&&b.contains(inner))return;
+  e.stopPropagation();setLens(b.dataset.lens)});
+
+/* ── resizable columns: drag a divider; widths are remembered ── */
+const widths=Object.assign({},slate.readState().widths||{});
+const applyWidths=()=>Object.entries(widths).forEach(([k,v])=>document.documentElement.style.setProperty('--'+k,v+'px'));
+applyWidths();
+document.addEventListener('pointerdown',e=>{
+  const sp=e.target.closest('.split');if(!sp)return;e.preventDefault();
+  const key=sp.dataset.split,side=sp.dataset.side,min=+sp.dataset.min,max=+sp.dataset.max;
+  const target=side==='left'?sp.previousElementSibling:sp.nextElementSibling;const start=target.getBoundingClientRect().width,x0=e.clientX;
+  sp.setPointerCapture(e.pointerId);sp.classList.add('drag');document.body.classList.add('resizing');
+  const move=ev=>{const d=ev.clientX-x0,w=Math.round(Math.max(min,Math.min(max,side==='left'?start+d:start-d)));widths[key]=w;document.documentElement.style.setProperty('--'+key,w+'px')};
+  const up=()=>{sp.removeEventListener('pointermove',move);sp.classList.remove('drag');document.body.classList.remove('resizing');try{slate.writeState('widths',widths)}catch{}};
+  sp.addEventListener('pointermove',move);sp.addEventListener('pointerup',up,{once:true});sp.addEventListener('pointercancel',up,{once:true});
+});
+document.addEventListener('dblclick',e=>{const sp=e.target.closest('.split');if(!sp)return;delete widths[sp.dataset.split];document.documentElement.style.removeProperty('--'+sp.dataset.split);try{slate.writeState('widths',widths)}catch{}});
+
+// Panels that stick under the header need its real height, which grows when it wraps.
+new ResizeObserver(()=>document.documentElement.style.setProperty('--barh',$('.bar').offsetHeight+'px')).observe($('.bar'));
+
+/* ── back and forward ──
+   Every place you can navigate to is a snapshot of the view: tab, agent, what's selected on
+   each tab, and the file open in the reader. Any click that changes it becomes a step. */
+const nav={list:[],ix:-1};
+function navSnap(){return JSON.stringify({tab:st.tab,agent:st.agent,sel:st.sel,stack:st.stack,lib:{kind:st.lib.kind,scope:st.lib.scope,flag:st.lib.flag,sel:st.lib.sel},reader:$('#reader').hidden?null:readerTrail[readerTrail.length-1]||null})}
+function navRecord(){
+  if(!M)return;const snap=navSnap();if(snap===nav.list[nav.ix])return;
+  nav.list=nav.list.slice(0,nav.ix+1);nav.list.push(snap);if(nav.list.length>100)nav.list.shift();nav.ix=nav.list.length-1;navButtons();
+}
+function navButtons(){$('#navBack').disabled=nav.ix<=0;$('#navFwd').disabled=nav.ix>=nav.list.length-1}
+function navGo(d){
+  const ix=nav.ix+d;if(ix<0||ix>=nav.list.length)return;nav.ix=ix;
+  const v=JSON.parse(nav.list[ix]);
+  st.agent=v.agent;st.sel=v.sel;st.stack=v.stack;st.lib={...st.lib,...v.lib};cmp=null;
+  renderSeg();renderMap();renderStack();renderLib();go(v.tab);
+  if(v.reader)openReader(v.reader);else closeReader();
+  save();navButtons();
+}
+$('#navBack').onclick=e=>{e.stopPropagation();navGo(-1)};
+$('#navFwd').onclick=e=>{e.stopPropagation();navGo(1)};
+// Capture phase: many handlers stop the click from bubbling, and every one of them may navigate.
+addEventListener('click',()=>setTimeout(navRecord,0),true);
+addEventListener('change',()=>setTimeout(navRecord,0),true);
+addEventListener('keydown',e=>{if((e.metaKey||e.ctrlKey)&&(e.key==='['||e.key===']')){e.preventDefault();navGo(e.key==='['?-1:1)}
+  else if(e.altKey&&(e.key==='ArrowLeft'||e.key==='ArrowRight')&&!/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)){e.preventDefault();navGo(e.key==='ArrowLeft'?-1:1)}});
+addEventListener('mouseup',e=>{if(e.button===3||e.button===4){e.preventDefault();navGo(e.button===3?-1:1)}});
+
+/* ── tabs ── */
+$('#tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(b)go(b.dataset.tab)});
+function go(t){st.tab=t;save();document.querySelectorAll('#tabs button').forEach(x=>x.classList.toggle('on',x.dataset.tab===t));
+  if(!M)return;document.querySelectorAll('.view').forEach(v=>v.classList.toggle('on',v.id==='v-'+t))}
+function render(){
+  drawLink();
+  const ago=Math.round((Date.now()-S.scannedAt)/1000);
+  $('#status').textContent=`${M.repos.length} repos${S.roots.length?' · Starling projects and '+S.roots.join(', '):' · your Starling projects'} · scanned ${new Date(S.scannedAt).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}`;
+  if(st.agent!=='all'&&st.agent!=='claude'&&!M.S.agents?.[st.agent])st.agent='claude';
+  renderSeg();renderMap();renderStack();renderLib();go(st.tab);
+  navRecord();
+}
+
+/* ── reading files ──
+   Markdown opens in the slate's own reader. A file inside this project can also go to
+   Starling's editor; anything else can be shown in Finder. Nothing is handed to the OS's
+   default app. */
+const inProject=(file)=>{const root=S.project&&S.project.replace(/\/$/,'');if(!root)return null;const home=root.replace(/^\/Users\/[^/]+/,'~');
+  for(const b of [root,home])if(file.startsWith(b+'/'))return file.slice(b.length+1);return null};
+function resolveRef(base,ref){
+  if(ref.startsWith('~/')||ref.startsWith('/'))return ref;
+  const parts=base.split('/');parts.pop();
+  for(const seg of ref.split('/')){if(seg==='..')parts.pop();else if(seg&&seg!=='.')parts.push(seg)}
+  return parts.join('/');
+}
+function mdRender(text,file){
+  const inline=s=>esc(s).replace(/`([^`]+)`/g,'<code>$1</code>').replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>').replace(/(^|[^*\w])\*([^*\s][^*]*?)\*(?!\w)/g,'$1<i>$2</i>').replace(/\[([^\]]+)\]\(([^)\s]+)\)/g,'<span class="mdlink" title="$2">$1</span>');
+  const L=text.replace(/\r/g,'').split('\n');let out='',i=0,list=null,para=[];
+  const endPara=()=>{if(para.length){out+='<p>'+inline(para.join(' '))+'</p>';para=[]}};
+  const flush=()=>{endPara();if(list){out+=`</${list}>`;list=null}};
+  if(L[0]==='---'){const e=L.indexOf('---',1);if(e>0){out+='<pre class="fm">'+esc(L.slice(1,e).join('\n'))+'</pre>';i=e+1}}
+  for(;i<L.length;i++){const l=L[i];let m;
+    if(/^\s*(```|~~~)/.test(l)){flush();const buf=[];i++;while(i<L.length&&!/^\s*(```|~~~)/.test(L[i]))buf.push(L[i++]);const code=buf.join('\n');out+=`<pre${/[\u2500-\u257F\u2190-\u21FF\u25A0-\u25FF]/.test(code)?' class="art"':''}>`+esc(code)+'</pre>';continue}
+    if((m=/^@(\S+)\s*$/.exec(l))){flush();out+=`<div class="mdimp" data-imp="${esc(resolveRef(file,m[1]))}" title="Open ${esc(m[1])}">@${esc(m[1])}</div>`;continue}
+    if((m=/^(#{1,6})\s+(.*)$/.exec(l))){flush();const n=Math.min(5,m[1].length);out+=`<h${n}>${inline(m[2])}</h${n}>`;continue}
+    if(/^\s*([-*+]|\d+\.)\s+/.test(l)){endPara();const t=/^\s*\d+\./.test(l)?'ol':'ul';if(list!==t){if(list)out+=`</${list}>`;out+=`<${t}>`;list=t}out+='<li>'+inline(l.replace(/^\s*([-*+]|\d+\.)\s+/,''))+'</li>';continue}
+    if(/^>\s?/.test(l)){flush();const buf=[l.replace(/^>\s?/,'')];while(i+1<L.length&&/^>\s?/.test(L[i+1]))buf.push(L[++i].replace(/^>\s?/,''));out+='<blockquote>'+inline(buf.join(' '))+'</blockquote>';continue}
+    if(/^\|.*\|\s*$/.test(l)){flush();const rows=[l];while(i+1<L.length&&/^\|.*\|\s*$/.test(L[i+1]))rows.push(L[++i]);
+      out+='<table>'+rows.filter(r=>!/^\|[\s:|-]+\|\s*$/.test(r)).map((r,ri)=>'<tr>'+r.trim().slice(1,-1).split('|').map(c=>`<${ri?'td':'th'}>${inline(c.trim())}</${ri?'td':'th'}>`).join('')+'</tr>').join('')+'</table>';continue}
+    if(/^(---|\*\*\*|___)\s*$/.test(l)){flush();out+='<hr>';continue}
+    if(/^\s*$/.test(l)){flush();continue}
+    if(list&&/^\s{2,}\S/.test(l)){out=out.replace(/<\/li>$/,' '+inline(l.trim())+'</li>');continue}
+    if(list){out+=`</${list}>`;list=null}
+    para.push(l.trim());
+  }
+  flush();return out;
+}
+const readersOf=(file)=>{const out=new Set();for(const it of Object.values(M.items))for(const c of it.copies)if(c.file===file)(c.readers||[]).forEach(a=>out.add(a));return [...out]};
+let readerTrail=[];
+async function openReader(file,push){
+  if(!file)return;
+  if(file.startsWith('item:'))return openItemShelf(file.slice(5),push);
+  $('#readerBody').classList.remove('item');$('#readerAsk').hidden=false;
+  if(!push)readerTrail=[];readerTrail.push(file);
+  $('#reader').hidden=false;$('#scrim').hidden=false;
+  const base=file.split('/').pop(),rel=inProject(file),rd=readersOf(file);
+  $('#readerHead').innerHTML=`${readerTrail.length>1?'<button class="btn ghost" type="button" id="rBack">← Back</button>':''}<div class="t"><div class="eyebrow">${rd.length?'Read by '+rd.map(a=>AGENT_META[a].short).join(', '):'File'}</div><h2>${esc(base)}</h2><div class="mono dim" id="rMeta">${esc(file)}</div></div>
+    <button class="btn" type="button" data-edit="${esc(file)}">Open in Starling Editor</button><button class="btn ghost" type="button" id="rClose" aria-label="Close">✕</button>`;
+  renderAsk($('#readerAsk'),file);
+  $('#readerBody').innerHTML='<div class="dim">Loading…</div>';
+  $('#rClose').onclick=closeReader;
+  if($('#rBack'))$('#rBack').onclick=()=>{readerTrail.pop();const prev=readerTrail.pop();openReader(prev,true)};
+  try{
+    const r=await call('read',{file});
+    $('#rMeta').textContent=`${file} · ${r.text.split('\n').length} lines · ≈${fk(tokOf(r.bytes))} tokens`;
+    $('#readerBody').innerHTML=/\.(md|mdc|markdown)$/i.test(file)?`<div class="md">${mdRender(r.text,file)}</div>`:`<div class="md"><pre>${esc(r.text)}</pre></div>`;
+    $('#readerBody').scrollTop=0;
+  }catch(e){$('#readerBody').innerHTML=`<div class="callout"><span>⚠</span><span>${esc(e.message||e.code)}</span></div>`}
+}
+// A skill, agent, hook, plugin or MCP server, shown in the shelf with the Library's detail view,
+// so exploring a stack never leaves it.
+function openItemShelf(key,push){
+  const it=M.items[key];if(!it)return;
+  if(!push)readerTrail=[];readerTrail.push('item:'+key);
+  $('#reader').hidden=false;$('#scrim').hidden=false;$('#readerAsk').hidden=true;
+  const kind={md:'Instructions',skill:'Skill',agent:'Agent',command:'Command',style:'Output style',plugin:'Plugin',mcp:'MCP server',hook:'Hook',mem:'Memory'}[it.kind]||it.kind;
+  $('#readerHead').innerHTML=`${readerTrail.length>1?'<button class="btn ghost" type="button" id="rBack">← Back</button>':''}<div class="t"><div class="eyebrow"><span class="kd k-${it.kind}"></span>${esc(kind)}${it.copies.length>1?` · ${it.copies.length} copies`:''}</div><h2>${esc((it.kind==='command'?'/':'')+it.name)}</h2></div>
+    <button class="btn" type="button" data-libjump="${esc(key)}">Open in Library</button><button class="btn ghost" type="button" id="rClose" aria-label="Close">✕</button>`;
+  $('#rClose').onclick=closeReader;
+  if($('#rBack'))$('#rBack').onclick=()=>{readerTrail.pop();const prev=readerTrail.pop();openReader(prev,true)};
+  const body=$('#readerBody');body.classList.add('item');body.innerHTML='<div class="det"></div>';
+  renderDet(it,body.firstChild);
+}
+function closeReader(){$('#reader').hidden=true;$('#scrim').hidden=true;readerTrail=[]}
+$('#scrim').onclick=closeReader;
+addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#reader').hidden)closeReader()});
+document.addEventListener('click',e=>{const m=e.target.closest('[data-imp]');if(m)openReader(m.dataset.imp,!$('#reader').hidden)});
+// Open a file in Starling's editor: one in this project directly, anything else through the helper.
+async function editInStarling(file){
+  const rel=inProject(file);
+  try{
+    if(rel){await slate.openFile(rel);closeReader();return}
+    // The helper uses Starling's own CLI, which opens any file (one outside every project in its own
+    // tab) and brings the window forward; only its fallback needs the window switched to a project.
+    const r=await call('openInStarling',{file});
+    if(r.projectId&&typeof slate.openProject==='function')await slate.openProject(r.projectId);
+    closeReader();
+  }catch(e){
+    if(e.code==='no-project')toast(`Couldn't find Starling's command-line tool to open ${file}, and it isn't inside a Starling project.`,true);
+    else toast(`Couldn't open ${file}: ${e.message||e.code}`,true);
+  }
+}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-edit]');if(b){e.stopPropagation();editInStarling(b.dataset.edit)}});
+
+/* ── asking an agent to change something ──
+   "New session" starts an agent in the Starling project that holds the file, so it works with
+   that repo's own context. Otherwise it goes to the agent session the slate is connected to. */
+const projectFor=(file)=>{const abs=file.replace(/^~/,'~');return (S.starlingProjects||[]).filter(p=>file===p.path||file.startsWith(p.path+'/')).sort((a,b)=>b.path.length-a.path.length)[0]||null};
+const optCache={},drafts={};
+// A path as a shell argument: double-quoted, with ~ kept as $HOME so it still expands.
+const shq=(p)=>{const q=x=>x.replace(/["\\$`]/g,'\\$&');return p.startsWith('~/')?`"$HOME/${q(p.slice(2))}"`:`"${q(p)}"`};
+async function harnessesFor(pid){
+  if(!pid||typeof slate.sessionOptions!=='function')return [];
+  if(!optCache[pid])optCache[pid]=slate.sessionOptions({projectId:pid}).then(o=>(o.harnesses||[]).filter(h=>h.available)).catch(()=>[]);
+  return optCache[pid];
+}
+function renderAsk(el,file,subject,opts){
+  if(!el)return;opts=opts||{};
+  const proj=projectFor(file||opts.path||'');
+  // What goes along with a request about a file: its path and the item's name, each kept to one line.
+  const one=x=>String(x??'').replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g,' ');
+  const attached=file?`File: ${one(file)}${subject&&subject!==file?`\nAbout: ${one(subject)}`:''}`:'';
+  const hint={new:'Starts an agent in that project, so it works with that repo\'s own context.',agent:'Goes to the agent session this slate is connected to; if none is, Starling asks you to pick or start one.'};
+  el.innerHTML=`<div class="eyebrow">${esc(opts.title||'Ask an agent to change '+(subject||(file?file.split('/').pop():'this')))}</div>
+    <textarea placeholder="${esc(opts.placeholder||'e.g. Split the testing section into a skill, and keep a one-line pointer here')}">${esc(opts.prefill??(opts.draftKey?drafts[opts.draftKey]||'':''))}</textarea>
+    <div class="row"><span class="dim" style="font-size:12px">Send to</span><select>${proj?`<option value="new:">New session in ${esc(proj.name)}</option>`:''}<option value="agent">${esc(agentOptionLabel())}</option></select>
+    <button class="btn pri" type="button" data-asksend>Send</button>${opts.cancel?'<button class="btn ghost" type="button" data-askcancel>Cancel</button>':''}</div><div class="dim" data-askhint style="font-size:11px">${proj?hint.new:hint.agent}</div>
+    ${opts.context?`<details><summary class="dim" style="font-size:11px;cursor:pointer">Sent with your question</summary><pre style="font:11px/1.45 var(--ce-code);white-space:pre-wrap;color:var(--ce-ink2);margin:6px 0 0">${esc(opts.context)}</pre></details>`:attached?`<details><summary class="dim" style="font-size:11px;cursor:pointer">Sent with your question</summary><pre style="font:11px/1.45 var(--ce-code);white-space:pre-wrap;color:var(--ce-ink2);margin:6px 0 0">${esc(attached)}</pre></details>`:''}`;
+  if(opts.draftKey)el.querySelector('textarea').oninput=e=>{drafts[opts.draftKey]=e.target.value};
+  el.querySelector('select').onchange=e=>{el.querySelector('[data-askhint]').textContent=hint[e.target.value.startsWith('new:')?'new':'agent']};
+  if(el.querySelector('[data-askcancel]'))el.querySelector('[data-askcancel]').onclick=closeAsk;
+  const sel=el.querySelector('select');
+  if(proj)harnessesFor(proj.id).then(hs=>{if(hs.length>1){sel.querySelector('option[value="new:"]').remove();sel.insertAdjacentHTML('afterbegin',hs.map(h=>`<option value="new:${esc(h.id)}">New ${esc(h.name)} session in ${esc(proj.name)}</option>`).join(''));sel.selectedIndex=0}});
+  el.querySelector('[data-asksend]').onclick=async()=>{
+    const req=el.querySelector('textarea').value.trim();if(!req){el.querySelector('textarea').focus();return}
+    const prompt=opts.prefill!=null?req:opts.context?`${req}\n\n${opts.context}`:`${req}\n\n${attached}`.trim();
+    const v=sel.value;
+    try{
+      if(v==='agent'){if(!(await sendToAgent(prompt)))return}
+      else{const harness=v.slice(4)||undefined;await slate.startSession({projectId:proj.id,name:req.slice(0,60),prompt,...(harness?{harness}:{})});toast(`Started a session in ${proj.name}`)}
+      el.querySelector('textarea').value='';if(opts.draftKey)delete drafts[opts.draftKey];if(opts.cancel)closeAsk();
+    }catch(e){toast(e.code==='not-granted'||e.code==='not-declared'?'Starting sessions needs your OK for this slate (Slate Manager → Permissions).':`Couldn't send: ${e.message||e.code}`,true)}
+  };
+}
+
+async function openFile(file,reveal){
+  if(!file)return;
+  if(reveal){try{await call('reveal',{file})}catch(e){toast(`Couldn't show ${file}: ${e.message||e.code}`,true)}return}
+  openReader(file);
+}
+document.addEventListener('click',e=>{const o=e.target.closest('[data-open]');if(o){e.stopPropagation();openFile(o.dataset.open,o.hasAttribute('data-reveal'))}});
+
+/* ── writes, with undo ── */
+let toastTimer=null;
+function toast(text,err,undo){
+  const t=$('#toast');t.hidden=false;t.className='toast'+(err?' err':'');
+  t.innerHTML=`<span>${esc(text)}</span>${undo?'<button class="btn" type="button" id="undoBtn">Undo</button>':''}<button class="btn ghost" type="button" id="toastX" style="border:0">✕</button>`;
+  $('#toastX').onclick=()=>t.hidden=true;
+  if(undo)$('#undoBtn').onclick=async()=>{try{const r=await call('undo');toast('Undid: '+r.undid);await load()}catch(e){toast(e.message,true)}};
+  clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.hidden=true,err?9000:7000);
+}
+async function setPlugin(target,key,on){
+  try{const r=await call('setPlugin',{target,key,on});toast(`${r.label}. Backup kept.`,false,true);await load()}
+  catch(e){toast(e.message||e.code,true);render()}
+}
+function openAsk(text,path,title){
+  $('#askScrim').hidden=false;$('#askModal').hidden=false;
+  renderAsk($('#askModal'),null,null,{prefill:text,path:path||'',title:title||'Ask an agent',cancel:true});
+  $('#askModal textarea').focus();
+}
+// The slate's connection to an agent session: one for the whole slate, picked in Starling's own
+// picker, and the target of every "send to agent".
+const linkStatus=()=>typeof slate.agent?.status==='function'?slate.agent.status():{mode:'unavailable'};
+const linked=()=>{const c=linkStatus();return c.mode==='connected'&&c.session?c.session:null};
+function drawLink(){
+  const c=linkStatus(),el=$('#linkState'),b=$('#link');if(!el||!b)return;
+  if(c.mode==='connected'&&c.session){el.textContent=c.session.alive===false?c.session.label+' · unavailable':'Agent: '+c.session.label;el.className='linkstate'+(c.session.alive===false?' off':'');b.textContent='Change…'}
+  else{el.textContent=c.mode==='disconnected'?'Disconnected':'';el.className='linkstate';b.textContent='Connect to agent…'}
+  document.querySelectorAll('.ask select').forEach(sel=>{const o=sel.querySelector('option[value="agent"]');if(o)o.textContent=agentOptionLabel()});
+}
+const agentOptionLabel=()=>{const l=linked();return l?`${l.label}${l.alive===false?' (unavailable)':''}`:'An agent session (pick one)…'};
+$('#link').onclick=()=>slate.agent?.connect?.();
+addEventListener('slate:agent-connection',drawLink);
+async function sendToAgent(text){
+  if(!linked()){const c=await slate.agent.connect();if(c!=='connected'){if(c!=='cancelled')toast("Starling couldn't open the agent picker here",true);return false}}
+  const r=await slate.sendToClaude(text,{submit:true});
+  if(r?.status==='accepted'){toast('Sent to '+(linked()?.label||'the agent'));return true}
+  toast('Not delivered: '+(r?.reason||r?.status),true);return false;
+}
+function closeAsk(){$('#askScrim').hidden=true;$('#askModal').hidden=true}
+$('#askScrim').onclick=closeAsk;
+addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#askModal').hidden)closeAsk()});
+
+/* ── A · MAP ── */
+function renderKpis(){
+  if(!$('#kpis'))return;
+  const k=M.kpi,h=M.heaviest,L=st.agent,A=M.S.agents||{};
+  let tiles=null;
+  if(L==='all'){const ag=M.repos.map(agreement);const n=s=>ag.filter(x=>x.state===s).length;
+    const locked=A.muse?M.repos.filter(r=>r.raw.muse&&!r.raw.muse.trusted&&(r.raw.muse.wouldRead.length||r.raw.muse.wouldSkills.length)).length:0;
+    tiles=[[`${agentsPresent().length}<small>agents</small>`,agentsPresent().map(a=>AGENT_META[a].name).join(', '),'',''],
+      [String(n('differ')),'repos where agents read different instructions',n('differ')?'warn':'',''],
+      [String(n('missing')),'repos where an agent gets no instructions another one gets',n('missing')?'warn':'',''],
+      [String(locked),"repos with context Muse won't load until you trust them",locked?'warn':'',A.muse?'lens:muse':''],
+      [String(k.broken),k.broken===1?'@import that points at nothing':'@imports that point at nothing',k.broken?'warn':'','lib:broken']];}
+  else if(L==='codex'){const vs=M.repos.map(r=>view('codex',r));const C=A.codex;
+    tiles=[[String(vs.filter(v=>v.keys.size).length),'repos where Codex gets project instructions','',''],
+      [String(M.repos.filter(r=>!view('codex',r).keys.size&&r.md.files.some(f=>f.rel==='CLAUDE.md')).length),"repos with only a CLAUDE.md, which Codex doesn't read",'warn',''],
+      [String(vs.filter(v=>v.truncated).length),`AGENTS.md files over Codex's ${C.docCap/1024} KiB limit`,vs.some(v=>v.truncated)?'warn':'',''],
+      [String(C.skills.length),'skills in every Codex session','',''],
+      [String(C.mcp.length),'MCP servers in ~/.codex/config.toml','','']];}
+  else if(L==='muse'){const U=A.muse;const locked=M.repos.filter(r=>r.raw.muse&&!r.raw.muse.trusted&&(r.raw.muse.wouldRead.length||r.raw.muse.wouldSkills.length)).length;
+    tiles=[[String(M.repos.filter(r=>r.raw.muse?.trusted).length),'repos trusted in Muse','',''],
+      [String(locked),"repos with context Muse won't load until you trust them",locked?'warn':'',''],
+      [String(U.skills.filter(s=>s.scope==='built-in').length),'built-in Muse skills','',''],
+      [String(U.skills.filter(s=>s.scope!=='built-in').length),'personal skills Muse picks up from ~/.claude and ~/.agents','',''],
+      [fk(U.skills.reduce((a,s)=>a+(s.tokens||0),0)),"tokens of skill descriptions in every Muse session (Muse's own count)",'','']];}
+  if(tiles){$('#kpis').innerHTML=tiles.map(([v,l,c,g])=>`<div class="kpi ${c}" ${g?`data-go="${g}"`:''}><div class="v">${v}</div><div class="l">${esc(l)}</div></div>`).join('');return}
+  $('#kpis').innerHTML=[
+    [`${k.shared}<small>groups</small>`,`share context beyond your setup · ${k.base} repos share nothing`,'',''],
+    [fk(h.md.tok),`tokens of instructions in every ${h.name} session`,h.md.tok>HEAVY?'warn':'',`stack:${h.id}`],
+    [String(k.diverging),k.diverging===1?'shared file with diverging versions':'shared files with diverging versions',k.diverging?'warn':'','lib:diverge'],
+    [String(k.dups),'skills, agents or commands defined in more than one place',k.dups?'warn':'','lib:dup'],
+    [String(k.broken),k.broken===1?'@import that points at nothing':'@imports that point at nothing',k.broken?'warn':'','lib:broken'],
+  ].map(([v,l,c,g])=>`<div class="kpi ${c}" ${g?`data-go="${g}"`:''}><div class="v">${v}</div><div class="l">${esc(l)}</div></div>`).join('');
+}
+$('#kpis')?.addEventListener('click',e=>{const k=e.target.closest('[data-go]');if(!k)return;const [t,v]=k.dataset.go.split(':');
+  if(t==='lens'){setLens(v);return}
+  if(t==='stack'){st.stack=v;renderStack();go('stack')}else{st.lib.flag=v;st.lib.kind=v==='broken'||v==='diverge'?'md':'skill';st.lib.sel=null;renderLib();go('lib')}});
+
+function cell(r,k){
+  const none='<span class="none">—</span>';
+  if(r.type==='starling'&&k!=='mcp')return '<span class="none">·</span>';
+  if(k==='md'){
+    if(!r.md||(!r.md.files.length))return r.type==='user'?'<span class="none">—</span><span class="rnote" style="margin-left:4px">none</span>':none;
+    if(!r.md.loaded)return '<span class="chip warn">AGENTS.md only</span>';
+    const w=r.md.tok>HEAVY,flag=(r.drift?.length||r.broken?.length)?'<b>⚠</b>':'';
+    return `<div class="tb ${w?'warn':''}"><i style="--v:${Math.min(1,r.md.tok/Math.max(HEAVY*2,M.heaviest.md.tok))}"></i><span>${fk(r.md.tok)}</span>${flag}</div>`;
+  }
+  if(k==='plugin'){if(!r.plugin.length)return none;const p=r.plugin[0],miss=M.S.plugins[p.key]?.missing;
+    return `<span class="chip ${p.on?'':'off'} ${miss?'ghost':''}">${esc(p.key.split('@')[0])}</span>`+(r.plugin.length>1?`<span class="inh">+${r.plugin.length-1}</span>`:'')}
+  if(k==='mcp'){if(!r.mcp.length)return none;return r.mcp.map(m=>`<span class="chip" data-lib="mcp:${esc(m.name)}">${esc(m.name.replace(/^claude\.ai /,''))}</span>`).join(' ')}
+  if(k==='mem'){if(!r.mem)return '<span class="none">·</span>';return r.mem.files.length?`<span class="n">${r.mem.files.length}</span>`:none}
+  const own=k==='hook'?uniq(r.hook).length:(r[k]||[]).length,inh=r.on.reduce((a,p)=>a+(k==='skill'?pcount(p,'skills'):k==='agent'?pcount(p,'agents')+pcount(p,'commands'):uniq(M.S.plugins[p]?.contents?.hooks||[]).length),0);
+  if(!own&&!inh)return none;
+  return (own?`<span class="n">${own}</span>`:'<span class="n dim">0</span>')+(inh?`<span class="inh">+${inh}</span>`:'');
+}
+const uniq=(hooks)=>{const s=new Set();return hooks.filter(h=>!s.has(h.name)&&s.add(h.name))};
+const pcount=(key,k)=>(M.S.plugins[key]?.contents?.[k]||[]).length;
+function gSummary(g){
+  const mdn=g.rows.filter(r=>r.md?.files.length).length, mem=g.rows.reduce((a,r)=>a+(r.mem?.files.length||0),0), bare=g.rows.filter(r=>!r.md?.files.length&&!r.skill.length&&!r.agent.length&&!r.mem?.files.length&&!r.plugin.length).length;
+  return `${mdn} with instructions · ${mem} memory files`+(bare?` · ${bare} with no context at all`:'');
+}
+function gHead(g){
+  if(g.fixed)return '<span class="grpl">Everywhere</span><span class="grps">loads in every repo</span>';
+  let h=g.id==='base'?'<span class="grpl">Nothing shared</span>':'<span class="grpl">Shared</span>'+g.items.map(s=>{const [t,...rest]=s.key.split(':'),n=rest.join(':'),key=t==='plugin'?'plugin:'+n:t==='import'?'md:@'+n:s.key;return `<span class="chip gk" ${M.items[key]?`data-lib="${esc(key)}"`:''}><span class="kd k-${s.kind}"></span>${esc(s.label)}</span>`}).join('');
+  h+=g.drift.map(d=>`<span class="chip warn">${Object.keys(d.versions).length} versions</span>`).join('');
+  h+=`<span class="grps">${g.rows.length} repo${g.rows.length>1?'s':''}${g.id==='base'?' load only your setup and Starling\'s':''}</span>`;
+  if(!st.open[g.id])h+=`<span class="grps">· ${esc(gSummary(g))}</span>`;
+  return h;
+}
+function verLabel(d,v){const vs=Object.entries(d.versions).sort((a,b)=>b[1]-a[1]);const ix=vs.findIndex(x=>x[0]===v);return ix===0?'common version':'other version'}
+function rnote(r){
+  if(r.drift?.length){const d=r.drift[0];if(verLabel(d,d.mine)!=='common version')return '<span class="rnote warn">other version</span>'}
+  if(r.type==='user')return '<span class="rnote">every session</span>';
+  if(r.id==='@account')return '<span class="rnote">connectors</span>';
+  if(r.type==='starling')return '<span class="rnote">local scope</span>';
+  if(r.wt)return `<span class="rnote">+${r.wt} worktrees</span>`;
+  return '';
+}
+const LEGEND={
+  claude:$('#legend').innerHTML,
+  all:'<span><span class="tb"><i style="--v:.35"></i><span>4k</span></span>tokens of instructions that agent loads</span><span><span class="chip ghost">not trusted</span>Muse ignores the folder</span><span><b style="color:var(--ce-warn)">cut</b>over Codex\'s size limit</span><span>Click a cell for that agent\'s view; click a repo for its stack.</span>',
+  codex:'<span>Codex reads AGENTS.md (or AGENTS.override.md), not CLAUDE.md, and stops at 32 KiB. Project .codex/config.toml applies only in trusted folders.</span>',
+  muse:'<span>Muse reads AGENTS.md, else CLAUDE.md, and loads project rules and skills only in folders you have trusted. Skill costs are Muse\'s own estimates.</span>'};
+function renderMap(){
+  $('#legend').innerHTML=LEGEND[st.agent]||'';
+  if(st.agent==='claude')return renderClaudeMap();
+  renderKpis();
+  $('#mx').innerHTML=st.agent==='all'?compareTable():lensTable(st.agent);
+  renderInsp();
+}
+function cmpCell(v){
+  if(!v)return '<span class="none">·</span>';
+  let s='';
+  if(v.keys.size){const head=v.instr.find(i=>!i.imported)||v.instr[0],more=v.instr.length-1;
+    s+=`<span class="tb ${v.tok>HEAVY?'warn':''}"><i style="--v:${Math.min(1,v.tok/Math.max(HEAVY*2,M.heaviest.md.tok))}"></i><span>${fk(v.tok)}</span></span><span class="cmpf">${esc(head.rel)}${more>0?` +${more}`:''}</span>`}
+  else if(!v.gate.ok)s+=`<span class="chip ghost">not trusted</span>${v.would?.length?`<span class="cmpf dim">${esc(v.would[0].rel)}</span>`:''}`;
+  else s+='<span class="none">—</span>';
+  if(v.truncated)s+='<b class="w">cut</b>';
+  return `<div class="cmp">${s}</div>`;
+}
+function compareTable(){
+  const ags=agentsPresent();
+  let h=`<colgroup><col style="width:220px">${ags.map(()=>'<col>').join('')}<col style="width:200px"></colgroup>`;
+  h+='<thead><tr><th>Repo</th>'+ags.map(a=>`<th>${AGENT_META[a].name}</th>`).join('')+'<th>Instructions agree?</th></tr></thead><tbody>';
+  const glob=(a)=>{if(a==='claude')return `${M.you.md.files.length?'CLAUDE.md · ':''}${M.you.skill.length} skills · ${M.S.starling.mcp.length+M.S.user.mcp.length} MCP`;
+    const G=M.S.agents[a];if(a==='codex')return `${G.instructions.length?'AGENTS.md · ':''}${G.skills.length} skills · ${G.mcp.length} MCP`;
+    return `${G.skills.filter(s=>s.scope==='built-in').length} built-in + ${G.skills.filter(s=>s.scope!=='built-in').length} personal skills`};
+  h+=`<tr class="grp open"><td colspan="${ags.length+2}"><span class="car">›</span><span class="grpl">Everywhere</span><span class="grps">each agent's own setup, in every repo</span></td></tr>`;
+  h+=`<tr><td class="rn"><span class="rname">Global</span><span class="rnote">per agent</span></td>${ags.map(a=>`<td class="c ${st.sel.r==='@global'&&st.sel.k==='ag:'+a?'on':''}" data-r="@global" data-k="ag:${a}"><span class="cmpf">${esc(glob(a))}</span></td>`).join('')}<td></td></tr>`;
+  for(const g of compareGroups()){
+    h+=`<tr class="grp ${st.open[g.uid]?'open':''}" data-g="${esc(g.uid)}"><td colspan="${ags.length+2}"><span class="car">›</span><span class="grpl">${esc(g.label)}</span><span class="grps">${g.rows.length} repo${g.rows.length>1?'s':''}</span></td></tr>`;
+    if(!st.open[g.uid])continue;
+    for(const r of g.rows){const ag=agreement(r);
+      h+=`<tr class="${st.sel.r===r.id?'hl':''}"><td class="rn" data-stack="${esc(r.id)}" title="Open ${esc(r.name)} in Stack"><span class="rname">${esc(r.name)}</span>${r.wt?`<span class="rnote">+${r.wt} worktrees</span>`:''}</td>`+
+        ags.map(a=>`<td class="c ${st.sel.r===r.id&&st.sel.k==='ag:'+a?'on':''}" data-r="${esc(r.id)}" data-k="ag:${a}">${cmpCell(view(a,r))}</td>`).join('')+
+        `<td class="c ${st.sel.r===r.id&&st.sel.k==='agree'?'on':''}" data-r="${esc(r.id)}" data-k="agree"><span class="agree ${ag.state}">${ag.state==='same'?'✓ ':ag.state==='none'?'':'⚠ '}${esc(ag.text)}</span></td></tr>`}
+  }
+  return h+'</tbody>';
+}
+function lensTable(a){
+  const G=M.S.agents[a];
+  let h='<colgroup><col style="width:230px"><col style="width:200px"><col><col><col style="width:140px"></colgroup><thead><tr><th>Repo</th><th><span><span class="kd k-md"></span>Instructions</span></th><th><span><span class="kd k-skill"></span>Skills</span></th><th><span><span class="kd k-mcp"></span>MCP</span></th><th>Access</th></tr></thead><tbody>';
+  const gSkills=G.skills.length,gMcp=a==='codex'?G.mcp.length:null;
+  h+=`<tr class="grp open"><td colspan="5"><span class="car">›</span><span class="grpl">Everywhere</span><span class="grps">${esc(AGENT_META[a].name)}'s own setup</span></td></tr>`;
+  h+=`<tr><td class="rn"><span class="rname">${a==='codex'?'~/.codex':'Muse'}</span><span class="rnote">every session</span></td><td class="c ${st.sel.r==='@global'?'on':''}" data-r="@global" data-k="ag:${a}">${a==='codex'?(G.instructions.length?`<span class="cmpf">${esc(G.instructions[0].rel)}</span>`:'<span class="none">—</span><span class="rnote">no ~/.codex/AGENTS.md</span>'):'<span class="none">—</span>'}</td><td class="c" data-r="@global" data-k="ag:${a}"><span class="n">${gSkills}</span></td><td class="c" data-r="@global" data-k="ag:${a}">${gMcp==null?'<span class="dim" style="font-size:11px">not scanned</span>':G.mcp.map(m=>`<span class="chip">${esc(m.name)}</span>`).join(' ')}</td><td></td></tr>`;
+  for(const g of lensGroups(a)){
+    h+=`<tr class="grp ${st.open[g.uid]?'open':''}" data-g="${esc(g.uid)}"><td colspan="5"><span class="car">›</span>${g.id==='base'?'<span class="grpl">Nothing shared</span>':'<span class="grpl">Shared</span>'+g.items.map(s=>`<span class="chip gk"><span class="kd k-${s.kind}"></span>${esc(s.label)}</span>`).join('')}<span class="grps">${g.rows.length} repo${g.rows.length>1?'s':''}</span></td></tr>`;
+    if(!st.open[g.uid])continue;
+    for(const r of g.rows){const v=view(a,r),R=r.raw[a];const onlyClaude=!v.keys.size&&r.md.files.some(f=>f.rel==='CLAUDE.md');
+      const inst=v.keys.size?cmpCell(v):!v.gate.ok?cmpCell(v):onlyClaude?'<span class="chip warn">only CLAUDE.md</span>':'<span class="none">—</span>';
+      const sk=R.skills.length;
+      const mc=a==='codex'?(R.mcp.length?R.mcp.map(m=>`<span class="chip ${R.trusted?'':'off'}">${esc(m.name)}</span>`).join(' '):'<span class="none">—</span>'):'<span class="none">·</span>';
+      h+=`<tr class="${st.sel.r===r.id?'hl':''}"><td class="rn" data-stack="${esc(r.id)}"><span class="rname">${esc(r.name)}</span></td>`+
+        `<td class="c ${st.sel.r===r.id?'on':''}" data-r="${esc(r.id)}" data-k="ag:${a}">${inst}</td><td class="c" data-r="${esc(r.id)}" data-k="ag:${a}">${sk?`<span class="n">${sk}</span>`:'<span class="n dim">0</span>'}<span class="inh">+${gSkills}</span>${!R.trusted&&R.wouldSkills?.length?`<span class="rnote warn">${R.wouldSkills.length} if trusted</span>`:''}</td>`+
+        `<td class="c" data-r="${esc(r.id)}" data-k="ag:${a}">${mc}</td><td class="c" data-r="${esc(r.id)}" data-k="ag:${a}">${R.trusted?'<span class="dim" style="font-size:11.5px">trusted</span>':`<span class="chip ${a==='muse'&&(R.wouldRead.length||R.wouldSkills.length)?'warn':'ghost'}">not trusted</span>`}</td></tr>`;}
+  }
+  return h+'</tbody>';
+}
+function renderClaudeMap(){
+  renderKpis();
+  let h='<colgroup><col style="width:230px">'+K.map(k=>`<col style="width:${k.k==='plugin'?'120px':k.k==='mcp'?'150px':k.k==='md'?'120px':'auto'}">`).join('')+'</colgroup>';
+  h+='<thead><tr><th>Repo</th>'+K.map(k=>`<th><span><span class="kd k-${k.k}"></span>${k.label}</span></th>`).join('')+'</tr></thead><tbody>';
+  M.groups.forEach((g,gi)=>{
+    h+=`<tr class="grp ${st.open[g.id]?'open':''}" data-g="${esc(g.uid)}"><td colspan="8"><span class="car">›</span>${gHead(g)}</td></tr>`;
+    if(!st.open[g.id])return;
+    for(const r of g.rows)h+=`<tr class="${st.sel.r===r.id?'hl':''}"><td class="rn" data-stack="${esc(r.id)}" title="Open ${esc(r.name)} in Stack"><span class="rname">${esc(r.name)}</span>${rnote(r)}</td>`+
+      K.map(k=>`<td class="c ${st.sel.r===r.id&&st.sel.k===k.k?'on':''}" data-r="${esc(r.id)}" data-k="${k.k}">${cell(r,k.k)}</td>`).join('')+'</tr>';
+  });
+  $('#mx').innerHTML=h+'</tbody>';
+  renderInsp();
+}
+$('#mx').addEventListener('click',e=>{
+  if(e.target.closest('[data-lib]'))return;
+  const g=e.target.closest('tr.grp[data-g]');if(g){const G=M.gindex[g.dataset.g];if(G){st.open[G.uid]=!st.open[G.uid];save();renderMap()}return}
+  const s=e.target.closest('[data-stack]');if(s){if(s.dataset.stack.startsWith('@'))return;st.stack=s.dataset.stack;st.sel={r:s.dataset.stack,k:st.sel.k};save();renderStack();renderMap();go('stack');return}
+  const c=e.target.closest('td.c');if(c){st.sel={r:c.dataset.r,k:c.dataset.k};save();renderMap()}
+});
+
+function row(k,name,sub,{flag,open,right,lib}={}){
+  return `<div class="it ${open||lib?'click':''}" ${open?`data-open="${esc(open)}"`:''} ${lib?`data-lib="${esc(lib)}"`:''}><span class="kd k-${k}"></span><div class="itx"><span class="nm">${esc(name)}</span>${sub?`<span class="sub">${esc(sub)}</span>`:''}${flag?`<span class="flag">⚠ ${esc(flag)}</span>`:''}</div>${right||''}</div>`;
+}
+function brokenText(i,r){
+  const looked=resolveRef(r.path+'/'+i.from,i.ref);
+  return `<b>@${esc(i.ref)}</b> loads nothing. Claude Code resolves an @import relative to the file it's in, so this looks for <span class="mono">${esc(looked)}</span>, which doesn't exist.`+
+    (i.pluginGuess?` It reads like a path inside the <b>${esc(i.pluginGuess.plugin.split('@')[0])}</b> plugin, but imports don't reach into plugins; the file is at <span class="link mono" data-open="${esc(i.pluginGuess.file)}">${esc(i.pluginGuess.file)}</span>.`:'');
+}
+const dupNote=(kind,name)=>{const it=M.items[kind+':'+name];if(!it||!it.dup)return '';const others=[...new Set(it.copies.map(c=>c.where))];return `Also in ${others.filter(w=>w!==undefined).join(', ')}${it.diverge?'; the copies differ':''}`};
+function where(r,k){
+  const b=r.path;
+  if(r.type==='starling')return 'added to each project by Starling';
+  return {md:r.type==='user'?'~/.claude/CLAUDE.md':b+'/CLAUDE.md',skill:(r.type==='user'?'~/.claude/skills/':b+'/.claude/skills/'),agent:(r.type==='user'?'~/.claude/agents · commands · output-styles':b+'/.claude/agents · commands'),
+    plugin:(r.type==='user'?'~/.claude/settings.json':b+'/.claude/settings.json')+' → enabledPlugins',mcp:r.type==='user'?'~/.claude.json → mcpServers':b+'/.mcp.json · ~/.claude.json',hook:(r.type==='user'?'~/.claude':b+'/.claude')+'/settings.json → hooks',mem:r.mem?.dir||''}[k];
+}
+function renderInsp(){
+  const k=st.sel.k||'';
+  if(k.startsWith('ag:')){const a=k.slice(3);if(st.sel.r==='@global')return renderGlobalInsp(a);const r=M.byId[st.sel.r];if(r?.type==='repo'&&(a==='claude'?true:view(a,r)))return renderAgentInsp(a,r)}
+  if(k==='agree'&&M.byId[st.sel.r]?.type==='repo')return renderAgreeInsp(M.byId[st.sel.r]);
+  if(st.agent!=='claude'&&(k.startsWith('ag:')||k==='agree')){st.sel={r:M.repos[0].id,k:st.agent==='all'?'agree':'ag:'+st.agent};return renderInsp()}
+  renderClaudeInsp();
+}
+function agentNotes(a,r,v){
+  const out=[];
+  if(!v.gate.ok)out.push(v.gate.note);
+  else if(v.gate.soft&&v.gate.note)out.push(v.gate.note);
+  if(v.truncated)out.push(`AGENTS.md is ${Math.round(v.raw/1024)} KiB; Codex reads the first ${M.S.agents.codex.docCap/1024} KiB and drops the rest.`);
+  if(a==='codex'&&!v.keys.size&&r.md.files.some(f=>f.rel==='CLAUDE.md'))out.push("Codex reads AGENTS.md, and this repo has only a CLAUDE.md, so Codex starts with no project instructions.");
+  if(a==='codex'&&v.keys.size&&r.md.imports.some(i=>i.exists&&!INSTR.has(i.shared)))out.push(`CLAUDE.md pulls in ${r.md.imports.filter(i=>i.exists&&!INSTR.has(i.shared)).map(i=>'@'+i.ref).join(', ')}; Codex doesn't follow @imports, so it never sees ${r.md.imports.filter(i=>i.exists&&!INSTR.has(i.shared)).length>1?'them':'it'}.`);
+  return out;
+}
+// One inspector for every agent: what a session in this repo starts with, in the same sections and order.
+function renderAgentInsp(a,r){
+  const v=view(a,r);if(!v){$('#insp').innerHTML='';return}
+  const R=a==='claude'?null:r.raw[a],U=M.you;
+  const sect=(title)=>`<div class="pad" style="padding-bottom:4px"><div class="eyebrow">${title}</div></div>`;
+  let h=`<div class="ih"><div class="eyebrow">${esc(AGENT_META[a].name)}</div><h2>${esc(r.name)}</h2><div class="mono dim">${esc(r.path)}${a==='claude'?'':' · '+(v.gate.ok&&!v.gate.soft?'trusted':'not trusted')}</div></div><div class="ib">`;
+  // Warnings first.
+  const notes=a==='claude'?[
+    ...(r.drift||[]).map(d=>`<b>${esc(d.label)}</b> is shared by ${Object.values(d.versions).reduce((x,y)=>x+y,0)} repos in ${Object.keys(d.versions).length} versions; this repo has the ${esc(verLabel(d,d.mine))}.`),
+    ...(r.broken||[]).map(i=>brokenText(i,r)),
+    ...(r.md.files.length&&!r.md.loaded?['Claude Code doesn\'t read <b>AGENTS.md</b> on its own, so sessions here start with no instructions.']:[]),
+    ...(r.md.tok>HEAVY?[`<b>≈${fk(r.md.tok)} tokens</b> of instructions load into every session here${r.wt?' and in its '+r.wt+' worktrees':''}.`]:[])]
+    :agentNotes(a,r,v).map(esc);
+  for(const n of notes)h+=`<div class="pad" style="padding-bottom:2px"><div class="callout"><span>⚠</span><span>${n}</span></div></div>`;
+  // Instructions.
+  h+=sect(`<span class="kd k-md"></span>Instructions · ≈${fk(v.tok)} tokens`);
+  // ↳ marks an @import; rules in .claude/rules load on their own and get no arrow.
+  h+=v.instr.length?v.instr.map(i=>row('md',i.rel.startsWith('@')?'↳ '+i.rel:i.rel,`${i.lines} lines · ≈${fk(i.tok)} tokens${i.rel.startsWith('.claude/rules/')?' · rule, loads at startup':''}`,{open:i.file})).join('')
+    :(v.would?.length?v.would.map(f=>row('md',f.rel,'read only once the folder is trusted',{open:f.file})).join(''):'<div class="pad dim" style="padding-top:0">None.</div>');
+  if(a==='claude'){const later=r.md.rules.filter(x=>!x.startup);if(later.length)h+=`<details><summary>${later.length} more rules load only for matching files</summary>${later.map(x=>row('md',x.rel,(x.paths||[]).join(', '),{open:x.file})).join('')}</details>`}
+  // Skills: this repo's open, the rest folded by where they come from.
+  const groups=a==='claude'?[['This repo',r.skill],...[...new Set([...r.on,...U.on])].map(p=>[`From the ${p.split('@')[0]} plugin`,M.S.plugins[p]?.contents?.skills||[]]),['Yours (~/.claude/skills)',U.skill]]
+    :[['This repo',R.skills],...(R.wouldSkills?.length?[['Once the folder is trusted',R.wouldSkills]]:[]),['Everywhere',v.skills.slice(R.skills.length)]];
+  const total=groups.reduce((x,g)=>x+(g[0].startsWith('Once')?0:g[1].length),0);
+  h+=sect(`<span class="kd k-skill"></span>Skills · ${total} · ≈${fk(v.skillTok)} tokens`);
+  const skillRow=s=>row('skill',(s.kind==='command'?'/':'')+s.name,s.description?s.description.slice(0,90)+(s.description.length>90?'…':''):(s.scope==='built-in'?'built-in':''),{lib:'skill:'+s.name,flag:a==='claude'?dupNote('skill',s.name):''});
+  // Every group folds to one line with its count, so the sections below stay in view; a short one starts open.
+  groups.forEach(([label,list],i)=>{if(!list.length){if(i===0)h+='<div class="pad dim" style="padding-top:0">None of this repo\'s own.</div>';return}
+    h+=`<details ${list.length<=6?'open':''}><summary>${esc(label)} · ${list.length}</summary>${list.map(skillRow).join('')}</details>`});
+  // MCP servers.
+  const mcp=a==='claude'?[...M.S.starling.mcp.map(n=>[n,'added by Starling']),...U.mcp.map(m=>[m.name,'~/.claude.json']),...r.mcp.map(m=>[m.name,m.source==='.mcp.json'?'.mcp.json':'local, ~/.claude.json']),...(M.S.agents?.claude?.connectors||[]).map(c=>[c.name,'claude.ai connector'])]
+    :a==='codex'?[...M.S.agents.codex.mcp.map(m=>[m.name,'~/.codex/config.toml'+(m.starling?' · Starling':'')]),...(R.trusted?R.mcp.map(m=>[m.name,'.codex/config.toml']):[])]:null;
+  h+=sect(`<span class="kd k-mcp"></span>MCP servers${mcp?' · '+mcp.length:''}`);
+  h+=mcp?(mcp.length?mcp.map(([n,src])=>row('mcp',n,src,{lib:'mcp:'+n})).join(''):'<div class="pad dim" style="padding-top:0">None.</div>')
+    :'<div class="pad dim" style="padding-top:0">Not scanned: Muse keeps its MCP servers in its own settings.</div>';
+  // What only this agent has.
+  if(a==='claude'){
+    const pl=[...r.plugin.map(p=>[p,r.path+'/.claude/'+(p.file||'settings.json')]),...U.plugin.map(p=>[p,'~/.claude/settings.json'])];
+    h+=sect(`<span class="kd k-plugin"></span>Plugins · ${pl.filter(([p])=>p.on).length} on`);
+    h+=pl.length?pl.map(([p,src])=>row('plugin',p.key,`${p.on?'on':'off'} · ${src}${M.S.plugins[p.key]?.missing?' · not installed':''}`,{lib:'plugin:'+p.key})).join(''):'<div class="pad dim" style="padding-top:0">None.</div>';
+    const hooks=[...r.hook.map(x=>[x,'this repo']),...r.on.flatMap(p=>uniq(M.S.plugins[p]?.contents?.hooks||[]).map(x=>[x,p.split('@')[0]+' plugin'])),...U.hook.map(x=>[x,'you'])];
+    h+=sect(`<span class="kd k-hook"></span>Hooks · ${hooks.length}`);
+    h+=hooks.length?hooks.map(([x,src])=>row('hook',x.name,`${x.event} · ${src}`,{lib:'hook:'+x.name})).join(''):'<div class="pad dim" style="padding-top:0">None.</div>';
+    h+=sect(`<span class="kd k-mem"></span>Auto-memory · ${r.mem.files.length} files`);
+    const idx=r.mem.files.find(f=>f.name==='MEMORY.md');
+    h+=idx?row('mem','MEMORY.md',`loads at startup · ≈${fk(tokOf(idx.bytes))} tokens · ${r.mem.files.length-1} notes it can point to`,{open:idx.file}):'<div class="pad dim" style="padding-top:0">None.</div>';
+  } else if(a==='codex'&&R.config){
+    h+=sect('Project config');h+=row('plugin','.codex/config.toml',R.trusted?'applies':'ignored until the folder is trusted',{open:R.config.file});
+  }
+  h+='</div>';
+  const act=[];
+  if(a==='claude'&&r.md.files.length)act.push(`<button class="btn" type="button" data-stack="${esc(r.id)}">Full stack</button>`);
+  if(a!=='claude')act.push(`<button class="btn" type="button" data-stackagent="${a}" data-repo="${esc(r.id)}">Full stack</button>`);
+  if(a==='codex'&&!v.keys.size&&r.md.files.some(f=>f.rel==='CLAUDE.md'))act.push(`<button class="btn" type="button" data-ask="${esc(`${r.path} has a CLAUDE.md but no AGENTS.md, so Codex starts with no project instructions here. Propose the best way to give Codex the same instructions without duplicating text. Don't change anything yet.`)}">Ask an agent to share the instructions</button>`);
+  if(a==='claude'&&r.md.tok>HEAVY)act.push(`<button class="btn" type="button" data-ask="${esc(`Review the instruction files Claude loads in ${r.path} (≈${fk(r.md.tok)} tokens). Propose which sections should move into skills that load on demand, and what to cut. Don't change anything yet.`)}">Ask an agent to slim it</button>`);
+  if(a==='muse'&&!R.trusted)act.push(`<button class="btn" type="button" data-copy="${esc('cd '+shq(r.path)+' && muse')}">Copy command to trust it</button>`);
+  $('#insp').innerHTML=h+(act.length?`<div class="if">${act.join('')}</div>`:'');
+}
+function renderGlobalInsp(a){
+  let h=`<div class="ih"><div class="eyebrow">${esc(AGENT_META[a].name)}</div><h2>Everywhere</h2><div class="mono dim">${a==='claude'?'~/.claude':a==='codex'?'~/.codex · ~/.agents/skills':'~/.config/muse · built-ins'}</div></div><div class="ib">`;
+  if(a==='claude'){h+=row('md','~/.claude/CLAUDE.md',M.you.md.files.length?'':'none',{open:M.you.md.files.length?'~/.claude/CLAUDE.md':null})+M.you.skill.map(s=>row('skill',s.name,'',{lib:'skill:'+s.name})).join('')+[...M.S.starling.mcp,...M.S.user.mcp.map(m=>m.name)].map(n=>row('mcp',n,'',{lib:'mcp:'+n})).join('')}
+  else{const G=M.S.agents[a];
+    if(a==='codex'){h+=G.instructions.length?G.instructions.map(f=>row('md',f.file,`${f.lines} lines`,{open:f.file})).join(''):'<div class="pad dim">No ~/.codex/AGENTS.md.</div>';
+      h+=`<div class="pad" style="padding-bottom:4px"><div class="eyebrow">MCP · ~/.codex/config.toml</div></div>`+G.mcp.map(m=>row('mcp',m.name,m.type+(m.starling?' · Starling':''),{lib:'mcp:'+m.name})).join('')+row('md','config.toml',G.model?'model: '+G.model:'',{open:G.config})}
+    h+=`<div class="pad" style="padding-bottom:4px"><div class="eyebrow">Skills · ${G.skills.length}</div></div>`+G.skills.map(s=>row('skill',s.name,s.scope==='built-in'?'built-in':(s.from||s.file||''),{lib:'skill:'+s.name})).join('')}
+  $('#insp').innerHTML=h+'</div>';
+}
+function renderAgreeInsp(r){
+  const ags=agentsPresent(),vs=ags.map(a=>view(a,r)),ag=agreement(r);
+  let h=`<div class="ih"><div class="eyebrow">Instructions by agent</div><h2>${esc(r.name)}</h2><div class="agree ${ag.state}">${esc(ag.text)}</div></div><div class="ib">`;
+  const files={};vs.forEach(v=>v&&v.instr.forEach(i=>{(files[i.file]=files[i.file]||{...i,by:[]}).by.push(v.agent)}));
+  vs.forEach(v=>{if(v&&!v.gate.ok)(v.would||[]).forEach(f=>{(files[f.file]=files[f.file]||{rel:f.rel,file:f.file,tok:tokOf(f.bytes),lines:f.lines,by:[],would:[]}).would=[...(files[f.file].would||[]),v.agent]})});
+  h+=Object.values(files).map(f=>row('md',f.rel,`≈${fk(f.tok)} tokens · read by ${f.by.length?f.by.map(a=>AGENT_META[a].short).join(', '):'no agent'}${f.would?.length?` · ${f.would.map(a=>AGENT_META[a].short).join(', ')} once trusted`:''}`,{open:f.file,flag:f.by.length&&f.by.length<ags.length?`not read by ${ags.filter(a=>!f.by.includes(a)).map(a=>AGENT_META[a].short).join(', ')}`:''})).join('')||'<div class="pad dim">No instruction files.</div>';
+  for(const a of ags){const v=view(a,r);if(!v)continue;for(const n of agentNotes(a,r,v))h+=`<div class="pad" style="padding-bottom:2px"><div class="callout"><span>⚠</span><span><b>${esc(AGENT_META[a].short)}:</b> ${esc(n)}</span></div></div>`}
+  h+='</div>';
+  const act=ag.state==='differ'||ag.state==='missing'?`<div class="if"><button class="btn" type="button" data-ask="${esc(`Agents in ${r.path} start with different instructions: ${ags.map(a=>{const v=view(a,r);return `${AGENT_META[a].name} reads ${v&&v.instr.length?v.instr.map(i=>i.rel).join(' + '):'nothing'}`}).join('; ')}. Propose how to give every agent the same project context with one source of truth. Don't change anything yet.`)}">Ask an agent to align them</button></div>`:'';
+  $('#insp').innerHTML=h+act;
+}
+function renderClaudeInsp(){
+  const r=M.byId[st.sel.r];if(!r){$('#insp').innerHTML='';return}
+  const k=st.sel.k,lab=K.find(x=>x.k===k).label;
+  let h=`<div class="ih"><div class="eyebrow"><span class="kd k-${k}"></span>${lab}</div><h2>${esc(r.name)}</h2><div class="mono dim">${esc(where(r,k))}</div></div><div class="ib">`;
+  let act=[];
+  if(k==='md'){
+    if(r.type==='starling'){h+='<div class="pad dim">Starling adds MCP servers only.</div>'}
+    else if(!r.md.files.length){
+      h+=r.type==='user'?`<div class="pad"><div class="callout info"><span>ℹ</span><span>You have no <b>~/.claude/CLAUDE.md</b>. Anything you repeat in every repo could live here once.</span></div></div>`:'<div class="pad dim">No CLAUDE.md or AGENTS.md.</div>';
+      if(r.type==='repo')act.push(`<button class="btn" type="button" data-ask="Write a starting CLAUDE.md for ${esc(r.path)}: read the repo first and keep it short.">Ask an agent to write one</button>`);
+    } else {
+      for(const d of r.drift||[]){const vs=Object.entries(d.versions);const mine=d.versions[d.mine];
+        h+=`<div class="pad" style="padding-bottom:2px"><div class="callout"><span>⚠</span><span><b>${esc(d.label)}</b> is shared by ${vs.reduce((a,x)=>a+x[1],0)} repos in ${vs.length} versions. This repo has the ${esc(verLabel(d,d.mine))}, which ${mine} repo${mine>1?'s have':' has'}.</span></div></div>`}
+      for(const i of r.broken||[])h+=`<div class="pad" style="padding-bottom:2px"><div class="callout"><span>⚠</span><span>${brokenText(i,r)}</span></div></div>`;
+      if(r.md.tok>HEAVY)h+=`<div class="pad" style="padding-bottom:2px"><div class="callout"><span>⚠</span><span><b>≈${fk(r.md.tok)} tokens</b> load into every session here${r.wt?' and in its '+r.wt+' worktrees':''}. Sections only some tasks need could move into skills, which load on demand.</span></div></div>`;
+      if(!r.md.loaded)h+=`<div class="pad" style="padding-bottom:2px"><div class="callout"><span>⚠</span><span>Claude Code doesn't read <b>AGENTS.md</b> on its own, so sessions here start with no instructions. A one-line CLAUDE.md containing <b>@AGENTS.md</b> fixes that.</span></div></div>`;
+      for(const f of r.md.files){
+        if(f.viaImport)continue;
+        h+=row('md',f.rel,f.loaded?`${f.lines} lines · ≈${fk(tokOf(f.bytes))} tokens${f.stub?' · imports only':''}`:`${f.lines} lines · not read by Claude Code (no @import)`,{open:f.file});
+        for(const i of f.imports){const d=(r.drift||[]).find(d=>d.key==='import:'+i.shared);
+          h+=row('md','  ↳ @'+i.ref,i.exists?`${i.lines} lines · ≈${fk(tokOf(i.bytes))} tokens`:'',{open:i.exists?i.file:null,flag:!i.exists?'not found':d?verLabel(d,d.mine)+' of a shared file':''})}
+      }
+      act.push(`<button class="btn pri" type="button" data-open="${esc(r.md.files[0].file)}">View ${esc(r.md.files[0].rel)}</button>`);
+      if(r.broken?.length)act.push(`<button class="btn" type="button" data-ask="${esc(`In ${r.path}, ${r.broken.map(i=>i.from+' imports @'+i.ref).join('; ')}, which resolves to nothing, so Claude never loads it.${r.broken.some(i=>i.pluginGuess)?` The intended file is ${r.broken.find(i=>i.pluginGuess).pluginGuess.file}, inside an installed plugin, and @imports don't reach into plugins.`:''} Propose a fix that keeps working when the plugin updates (for example a SessionStart hook in the plugin that prints the file, or a stable path), and say which repo the fix belongs in. Don't change anything yet.`)}">Ask an agent to fix the import</button>`);
+      if(r.drift?.length)act.push(`<button class="btn" type="button" data-libgo="md:${esc('@'+r.drift[0].key.slice(7))}">Compare versions</button>`);
+      if(r.md.tok>HEAVY)act.push(`<button class="btn" type="button" data-ask="${esc(`Review the instruction files Claude loads in ${r.path} (≈${fk(r.md.tok)} tokens: ${r.md.files.map(f=>f.rel).concat(r.md.imports.filter(i=>i.exists).map(i=>'@'+i.shared)).join(', ')}). Propose which sections should move into skills that load on demand, and what to cut. Don't change anything yet.`)}">Ask an agent to slim it</button>`);
+    }
+  } else if(k==='plugin'){
+    if(!r.plugin.length)h+=`<div class="pad dim">No plugins enabled here.</div>`;
+    for(const p of r.plugin){const P=M.S.plugins[p.key],c=P?.contents;
+      h+=`<div class="it click" style="align-items:flex-start;padding:9px 14px" data-lib="plugin:${esc(p.key)}"><span class="kd k-plugin" style="margin-top:4px"></span><div class="itx"><span class="nm">${esc(p.key)}</span><span class="sub">${c?`${c.skills.length} skills · ${c.agents.length} agents · ${c.hooks.length} hooks${P.version?' · '+esc(P.version.slice(0,7)):''}`:'not installed on this machine'}${p.file&&p.file!=='settings.json'?' · '+esc(p.file):''}</span></div>${r.type!=='starling'&&(!p.file||p.file==='settings.json')?`<button class="tg ${p.on?'on':''}" type="button" data-plugin="${esc(p.key)}" data-target="${r.type==='user'?'user':esc(r.id)}" data-on="${p.on?1:0}" title="${p.on?'Disable':'Enable'} in ${esc(where(r,'plugin'))}"></button>`:''}</div>`}
+    const others=Object.keys(M.S.plugins).filter(key=>!r.plugin.some(p=>p.key===key)&&!M.S.plugins[key].missing);
+    if(others.length&&r.type!=='starling')h+=`<details><summary>Installed, not enabled here · ${others.length}</summary>${others.map(key=>`<div class="it"><span class="kd k-plugin"></span><div class="itx"><span class="nm">${esc(key)}</span></div><button class="tg" type="button" data-plugin="${esc(key)}" data-target="${r.type==='user'?'user':esc(r.id)}" data-on="0" title="Enable"></button></div>`).join('')}</details>`;
+  } else if(k==='mcp'){
+    h+=r.mcp.length?r.mcp.map(m=>row('mcp',m.name,m.source==='starling'?'Starling adds this to every project':m.source==='user'?`${m.type} · ~/.claude.json`:m.source==='.mcp.json'?'.mcp.json, committed':'local to you, in ~/.claude.json',{lib:'mcp:'+m.name})).join(''):`<div class="pad dim">No servers of its own. Sessions here still get ${esc([...M.S.starling.mcp,...M.S.user.mcp.map(m=>m.name)].join(', '))}.</div>`;
+    h+='<div class="pad dim" style="font-size:11.5px">Read-only for now: ~/.claude.json is rewritten by Claude Code all the time.</div>';
+  } else if(k==='mem'){
+    if(!r.mem)h+='<div class="pad dim">Memory is kept per repo.</div>';
+    else if(!r.mem.files.length)h+='<div class="pad dim">No memory yet.</div>';
+    else{h+=r.mem.files.slice().sort((a,b)=>(b.name==='MEMORY.md')-(a.name==='MEMORY.md')||b.mtime-a.mtime).map(f=>row('mem',f.name,`${new Date(f.mtime).toLocaleDateString([], {day:'numeric',month:'short'})} · ${fk(tokOf(f.bytes))} tokens`,{open:f.file})).join('');
+      act.push(`<button class="btn" type="button" data-open="${esc(r.mem.dir)}" data-reveal>Show folder</button>`,`<button class="btn ghost" type="button" data-ask="${esc(`Review the memory files in ${r.mem.dir}: flag anything stale, duplicated or contradicting the repo's CLAUDE.md. Don't change anything yet.`)}">Ask an agent to review</button>`)}
+  } else if(k==='hook'){
+    const hooks=r.hook.concat(r.on.flatMap(p=>(M.S.plugins[p]?.contents?.hooks||[]).map(x=>({...x,source:p.split('@')[0]}))));
+    const byName={};hooks.forEach(x=>{const k=x.name+'|'+x.source;(byName[k]=byName[k]||{...x,events:new Set()}).events.add(x.event+(x.matcher&&x.matcher!=='*'?' · '+x.matcher:''))});
+    h+=hooks.length?Object.values(byName).map(x=>row('hook',x.name,`${[...x.events].join(', ')} · ${x.source}`,{lib:'hook:'+x.name})).join(''):'<div class="pad dim">No hooks.</div>';
+  } else {
+    const own=r[k]||[];
+    h+=own.length?own.map(it=>row(k==='skill'?'skill':'agent',(it.kind==='command'?'/':it.kind==='style'?'style · ':'')+it.name,it.description?it.description.slice(0,90)+(it.description.length>90?'…':''):'',{flag:dupNote(it.kind,it.name),lib:it.kind+':'+it.name})).join(''):'<div class="pad dim">None of its own.</div>';
+    for(const p of r.on){const c=M.S.plugins[p]?.contents;if(!c)continue;const L=k==='skill'?c.skills:[...c.agents,...c.commands];if(!L.length)continue;
+      h+=`<details><summary><span class="kd k-plugin"></span>From ${esc(p.split('@')[0])} plugin<span class="mono dim" style="margin-left:auto">${L.length}</span></summary>${L.map(it=>row(k==='skill'?'skill':'agent',it.name,'',{lib:it.kind+':'+it.name})).join('')}</details>`}
+  }
+  h+=`</div>${act.length?`<div class="if">${act.join('')}</div>`:''}`;
+  $('#insp').innerHTML=h;
+}
+document.addEventListener('click',e=>{
+  const fs=e.target.closest('[data-stack]:not(td),[data-stackagent]');if(fs&&fs.tagName==='BUTTON'){e.stopPropagation();st.stack=fs.dataset.stack||fs.dataset.repo;if(fs.dataset.stackagent)st.agent=fs.dataset.stackagent;save();renderSeg();renderStack();go('stack');return}
+  const cp=e.target.closest('[data-copy]');if(cp){slate.copy(cp.dataset.copy);toast('Copied: '+cp.dataset.copy);return}
+  const t=e.target.closest('[data-plugin]');if(t){e.stopPropagation();t.disabled=true;setPlugin(t.dataset.target,t.dataset.plugin,t.dataset.on!=='1');return}
+  const a=e.target.closest('[data-ask]');if(a){openAsk(a.dataset.ask,a.closest('#det')?(M.items[st.lib.sel]?.copies[0]?.file):a.closest('#stack,#side')?M.byId[st.stack]?.path:M.byId[st.sel.r]?.path,a.textContent.trim());return}
+  const j=e.target.closest('[data-libjump]');if(j){e.stopPropagation();const it=M.items[j.dataset.libjump];if(!it)return;closeReader();st.lib={...st.lib,kind:it.kind==='command'||it.kind==='style'?'agent':it.kind,scope:null,flag:null,q:'',sel:it.key};$('#q').value='';save();renderLib();go('lib');return}
+  const l=e.target.closest('[data-lib],[data-libgo]');if(l&&!l.closest('#v-lib')){const key=l.dataset.lib||l.dataset.libgo;const it=M.items[key];if(!it)return;e.stopPropagation();
+    if(l.dataset.libgo&&it.copies.length>1){const b=it.copies.findIndex(c=>c.hash!==it.copies[0].hash);cmp={key,a:0,b:b>0?b:1}}
+    openReader('item:'+key,!$('#reader').hidden);return}
+  if(l){const key=l.dataset.lib||l.dataset.libgo;const it=M.items[key];if(!it)return;
+    e.stopPropagation();st.lib={...st.lib,kind:it.kind==='command'||it.kind==='style'?'agent':it.kind,scope:null,flag:null,q:'',sel:key};closeReader();$('#q').value='';save();renderLib();go('lib');if(l.dataset.libgo&&it.copies.length>1)compare(it.copies[0],it.copies.find(c=>c.hash!==it.copies[0].hash)||it.copies[1])}
+});
+
+/* ── B · STACK ── */
+function chips(list,max,warnSet,kind){max=max||9;const one=n=>{const key=kind&&M.items[kind+':'+n.replace(/^\//,'')]?kind+':'+n.replace(/^\//,''):null;return `<span class="chip ${warnSet&&warnSet.has(n)?'warn':''}" ${key?`data-lib="${esc(key)}"`:''}>${esc(n)}</span>`};
+  return list.slice(0,max).map(one).join('')+(list.length>max?`<span class="more" data-more data-rest="${esc(JSON.stringify(list.slice(max)))}" data-kind="${esc(kind||'')}">+${list.length-max} more</span>`:'')}
+function lrow(k,label,v,x){return `<div class="lrow"><div class="k"><span class="kd k-${k}"></span>${label}</div><div class="v">${v}</div><div class="x">${x||''}</div></div>`}
+function layer(n,title,path,why,body,empty){return `<div class="layer ${empty?'empty':''}"><div class="lh"><span class="ord">${n}</span><div><div class="t">${title}</div><div class="p">${esc(path)}</div>${why?`<div class="w">${why}</div>`:''}</div></div><div class="lc">${body}</div></div>`}
+const descTok=(list)=>list.reduce((a,it)=>a+tokOf((it.name||'').length+(it.description||'').length)+6,0);
+function budget(r){
+  const U=M.you;const P=r.on.map(p=>M.S.plugins[p]?.contents).filter(Boolean).concat(U.on.map(p=>M.S.plugins[p]?.contents).filter(Boolean));
+  const skills=[...U.skill,...r.skill,...P.flatMap(c=>c.skills)], agents=[...U.raw.agents,...r.raw.agents,...P.flatMap(c=>c.agents)];
+  const memIdx=r.mem?.files.find(f=>f.name==='MEMORY.md');
+  return [['Instructions + imports','md',r.md.tok+U.md.tok],['Skill descriptions ('+skills.length+')','skill',descTok(skills)],['Agent descriptions ('+agents.length+')','agent',descTok(agents)],['Memory index','mem',memIdx?tokOf(memIdx.bytes):0]];
+}
+function renderStack(){
+  const r=M.byId[st.stack]||M.repos[0];if(!r)return;const U=M.you;
+  $('#pick').innerHTML=`<h2>${esc(r.name)}</h2><select id="stackSel">${M.groups.filter(g=>!g.fixed).map(g=>`<optgroup label="${esc(g.id==='base'?'Nothing shared':g.items.map(i=>i.label).join(' + '))}">${g.rows.map(x=>`<option value="${esc(x.id)}" ${x.id===r.id?'selected':''}>${esc(x.name)}</option>`).join('')}</optgroup>`).join('')}</select><span class="dim mono">${esc(r.path)}</span>`;
+  $('#stackSel').onchange=e=>{st.stack=e.target.value;st.sel={r:st.stack,k:st.sel.k};save();renderStack();renderMap()};
+  if(st.agent!=='claude')return renderOtherStack(r);
+  const A=M.S.agents?.claude||{},dupSet=new Set(Object.values(M.items).filter(i=>i.dup).map(i=>i.name));
+  const fileChip=(f,label,cls)=>`<span class="chip link ${cls||''}" data-open="${esc(f.file)}">${esc(label||f.rel||f.name)}</span>`;
+  const ruleRows=(rules)=>{const up=rules.filter(x=>x.startup),later=rules.filter(x=>!x.startup);
+    return (up.length?lrow('md','Rules',up.map(x=>fileChip(x,x.name)).join(''),`<span class="tok">≈${fk(tokOf(up.reduce((a,x)=>a+x.bytes,0)))} tok</span>`):'')+
+      (later.length?lrow('md',up.length?'':'Rules',`<details style="width:100%"><summary class="dim" style="font-size:11.5px;cursor:pointer">${later.length} more load only while Claude works on matching files</summary><div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:5px">${later.map(x=>`<span class="chip link" data-open="${esc(x.file)}" title="${esc((x.paths||[]).join(', '))}">${esc(x.name)}</span>`).join('')}</div></details>`,''):'')};
+  let h='';
+  h+=layer(1,'Managed policy','/Library/Application Support/ClaudeCode',A.managed?.length?'Set by an administrator. Overrides every layer below.':'None on this machine.',
+    A.managed?.length?A.managed.map(f=>lrow('md',f.rel,fileChip(f),'')).join(''):lrow('md','None','',''),!A.managed?.length);
+  h+=layer(2,'You','~/.claude','Loads in every repo, before the repo\'s files. A skill of yours wins a name clash with a repo\'s.',
+    (U.md.files.length?lrow('md','Instructions',U.md.files.map(f=>fileChip(f,'CLAUDE.md')).join(''),`<span class="tok">≈${fk(U.md.tok)} tok</span>`):lrow('md','Instructions','<span class="chip ghost">no CLAUDE.md</span>',''))+
+    ruleRows(U.raw.rules||[])+
+    (U.skill.length?lrow('skill','Skills',chips(U.skill.map(s=>s.name),8,dupSet,'skill'),`<span class="tok">${U.skill.length}</span>`):'')+
+    (U.raw.agents.length?lrow('agent','Agents',chips(U.raw.agents.map(s=>s.name),3,null,'agent'),`<span class="tok">${U.raw.agents.length}</span>`):'')+
+    (U.raw.commands.length?lrow('agent','Commands',chips(U.raw.commands.map(s=>'/'+s.name),9,null,'command'),''):'')+
+    (U.raw.styles.length?lrow('agent','Output styles',chips(U.raw.styles.map(s=>s.name),9,null,'style'),''):'')+
+    (U.mcp.length?lrow('mcp','MCP',chips(U.mcp.map(m=>m.name),9,null,'mcp'),'<span class="dim" style="font-size:11px">user scope</span>'):'')+
+    (U.plugin.length?U.plugin.map(p=>lrow('plugin','Plugin',`<span class="chip ${p.on?'':'off'}" data-lib="plugin:${esc(p.key)}">${esc(p.key)}</span><span class="dim" style="font-size:11px">${p.on?'on everywhere':'off for you'}</span>`,`<button class="tg ${p.on?'on':''}" type="button" data-plugin="${esc(p.key)}" data-target="user" data-on="${p.on?1:0}"></button>`)).join(''):'')+
+    lrow('plugin','Settings',[U.raw.settings.defaultMode&&`defaultMode: ${U.raw.settings.defaultMode}`,U.raw.settings.model&&`model: ${U.raw.settings.model}`,U.raw.settings.allow&&`${U.raw.settings.allow} allow rules`].filter(Boolean).map(x=>`<span class="chip">${esc(x)}</span>`).join('')||'<span class="dim">defaults</span>',`<button class="btn ghost" type="button" data-open="~/.claude/settings.json">View</button>`));
+  const pl=r.plugin.filter(p=>p.file==='settings.json'||!p.file),allOn=[...new Set([...r.on,...U.on])];
+  h+=layer(3,'Plugins',r.path+'/.claude/settings.json',allOn.length?'Add skills (named plugin:skill), agents, hooks and MCP servers next to everything else. Nothing here overrides another layer.':'',
+    pl.length?pl.map(p=>{const P=M.S.plugins[p.key],c=P?.contents;return lrow('plugin',`<span class="mono link" style="font-size:11.5px" data-lib="plugin:${esc(p.key)}">${esc(p.key.split('@')[0])}</span>`,`<span class="dim" style="font-size:11.5px">${c?`${c.skills.length} skills · ${c.agents.length} agents · ${uniq(c.hooks).length} hooks · ${esc((P.version||'').slice(0,7))}`:'not installed on this machine, so it loads nothing'}</span>`,`<button class="tg ${p.on?'on':''}" type="button" data-plugin="${esc(p.key)}" data-target="${esc(r.id)}" data-on="${p.on?1:0}"></button>`)}).join('')
+    :lrow('plugin','None',`<span class="dim" style="font-size:12px">${Object.keys(M.S.plugins).filter(k=>!M.S.plugins[k].missing).length} installed on this machine, none enabled here.</span>`,`<button class="btn ghost" type="button" data-pick-plugin>Enable…</button>`),!pl.length);
+  let pb='';
+  const shown=r.md.files.filter(f=>!f.viaImport&&f.rel!=='CLAUDE.local.md');
+  for(const f of shown){pb+=lrow('md',f===shown[0]?'Instructions':'',`${fileChip(f,f.rel,f.loaded?'':'off')}<span class="dim" style="font-size:11px">${f.lines} lines${f.stub?' · imports only':''}${f.loaded?'':' · not read by Claude Code'}</span>`,f===shown[0]?`<span class="tok ${r.md.tok>HEAVY?'warn':''}">≈${fk(r.md.tok)} tok in all</span>`:'');
+    for(const i of f.imports){const d=(r.drift||[]).find(d=>d.key==='import:'+i.shared);pb+=lrow('md','',`<span class="dim">↳</span><span class="chip ${!i.exists||d?'warn':''} ${i.exists?'link':''}" ${i.exists?`data-open="${esc(i.file)}"`:''}>@${esc(i.ref)}</span><span class="dim" style="font-size:11px">${i.exists?`${i.lines} lines${d?' · '+verLabel(d,d.mine)+' of a shared file':''}`:'not found'}</span>`,i.exists?`<span class="tok">≈${fk(tokOf(i.bytes))}</span>`:'')}}
+  pb+=ruleRows(r.md.rules.filter(x=>!r.md.imports.some(i=>i.abs===x.abs)));
+  if(r.skill.length)pb+=lrow('skill','Skills',chips(r.skill.map(s=>s.name),8,dupSet,'skill'),`<span class="tok">${r.skill.length}</span>`);
+  if(r.agent.length)pb+=lrow('agent','Agents · cmds',r.agent.map(s=>`<span class="chip" data-lib="${esc(s.kind+':'+s.name)}">${esc((s.kind==='command'?'/':'')+s.name)}</span>`).join(''),'');
+  const repoHooks=r.hook.filter(x=>x.source==='settings.json');
+  if(repoHooks.length)pb+=lrow('hook','Hooks',repoHooks.map(x=>`<span class="chip" data-lib="hook:${esc(x.name)}">${esc(x.event+' · '+x.name)}</span>`).join(''),'');
+  const mcpRepo=r.mcp.filter(m=>m.source==='.mcp.json');
+  if(mcpRepo.length)pb+=lrow('mcp','MCP',chips(mcpRepo.map(m=>m.name),9,null,'mcp'),'<span class="dim" style="font-size:11px">.mcp.json</span>');
+  h+=layer(4,'This repo',r.path,'Read after your own files, so its instructions are the more specific. Its settings override yours.',pb||lrow('md','Empty','<span class="dim" style="font-size:12px">Nothing committed for Claude yet.</span>',''),!pb);
+  const lp=r.plugin.filter(p=>p.file==='settings.local.json'),localMd=r.md.files.find(f=>f.rel==='CLAUDE.local.md'),mcpLocal=r.mcp.filter(m=>m.source==='local'),localHooks=r.hook.filter(x=>x.source==='settings.local.json');
+  let lb='';
+  if(localMd)lb+=lrow('md','Instructions',fileChip(localMd,'CLAUDE.local.md'),`<span class="tok">≈${fk(tokOf(localMd.bytes))}</span>`);
+  if(r.local)lb+=lrow('plugin','Settings',[...r.local.keys.filter(k=>k!=='outputStyle').map(k=>k==='permissions'?`permissions · ${r.local.allow} allow rules`:k)].map(x=>`<span class="chip">${esc(x)}</span>`).join('')+lp.map(p=>`<span class="chip ${p.on?'':'off'}" data-lib="plugin:${esc(p.key)}">${esc(p.key)}</span>`).join(''),`<button class="btn ghost" type="button" data-open="${esc(r.local.file)}">View</button>`);
+  if(r.raw.outputStyle)lb+=lrow('agent','Output style',`<span class="chip">${esc(r.raw.outputStyle.value)}</span><span class="dim" style="font-size:11px">from ${esc(r.raw.outputStyle.from)}</span>`,'');
+  if(localHooks.length)lb+=lrow('hook','Hooks',localHooks.map(x=>`<span class="chip" data-lib="hook:${esc(x.name)}">${esc(x.event+' · '+x.name)}</span>`).join(''),'');
+  lb+=lrow('mcp','MCP',chips(M.S.starling.mcp,9,null,'mcp')+'<span class="dim" style="font-size:11px">added by Starling</span>'+(mcpLocal.length?chips(mcpLocal.map(m=>m.name),9,null,'mcp'):''),'<span class="dim" style="font-size:11px">~/.claude.json</span>');
+  h+=layer(5,'Local to you',r.path+'/.claude/settings.local.json · ~/.claude.json','Git-ignored or kept in your home folder. Settings and MCP servers here win over the repo\'s and yours.',lb);
+  const con=A.connectors||[],checked=A.connectorsCheckedAt;
+  const conBtn=`<button class="btn ghost" type="button" data-connectors>${checked?'Check again':'Check'}</button>`;
+  h+=layer(6,'claude.ai account','connectors',checked?`Connectors you added on claude.ai, in every repo. Checked ${new Date(checked).toLocaleDateString([], {day:'numeric',month:'short'})}.`:'Not checked yet. Checking runs claude mcp list, which starts your MCP servers to test them.',
+    con.length?lrow('mcp','Connectors',con.map(c=>`<span class="chip ${c.status==='connected'?'':'warn'}" data-lib="mcp:${esc(c.name)}">${esc(c.name.replace(/^claude\.ai /,''))}</span>`).join(''),conBtn):lrow('mcp',checked?'None':'Unknown','',conBtn),!con.length);
+  const askHere='<div class="panel ask" id="stackAsk" style="margin-top:4px"></div>';
+  h+=layer(7,'Auto-memory',r.mem.dir,r.mem.files.length?'MEMORY.md loads after the instructions; the notes it lists load when Claude needs them.':'',r.mem.files.length?lrow('mem','Files',r.mem.files.map(f=>`<span class="chip ${f.name==='MEMORY.md'?'':'off'}" data-open="${esc(f.file)}" style="text-decoration:none">${esc(f.name)}</span>`).join(''),`<span class="tok">${r.mem.files.length}</span>`):lrow('mem','None','',''),!r.mem.files.length);
+  $('#stack').innerHTML=h+askHere;
+  stackAsk(r,'claude');
+
+  const E=budget(r),tot=E.reduce((a,x)=>a+x[2],0)||1;
+  let s=seqPanel(r,'claude');
+  s+=`<div class="panel"><div class="eyebrow">Loaded at session start</div><div style="margin-top:7px" class="bigtok">≈${fk(tot)}<small>tokens before MCP</small></div>
+    <div class="bud">${E.filter(x=>x[2]).map(x=>`<i class="k-${x[1]}" style="width:${x[2]/tot*100}%;background:var(--c)" title="${esc(x[0])}"></i>`).join('')}</div>
+    ${E.map(x=>`<div class="bl"><span class="kd k-${x[1]}"></span><span class="sp">${esc(x[0])}</span><span class="val">${x[2]?fk(x[2]):'—'}</span></div>`).join('')}
+    ${mcpBudgetRow([...M.S.starling.mcp.map(n=>({name:n})),...U.mcp.map(m=>({name:m.name})),...r.mcp.map(m=>({name:m.name,repo:r.id}))])}
+    <div class="dim" style="font-size:11px;margin-top:7px">Estimated at 4 bytes a token. Not counted: the system prompt, claude.ai connectors, and rules that load only for matching files.</div></div>`;
+  s+=`<div class="panel"><div class="eyebrow">How the layers combine</div>
+    <div class="how"><b>Instructions</b> all load, in the order on the left; when they disagree, the later, more specific one is meant to win.<br><b>Settings</b>: local beats this repo beats yours (managed policy beats all).<br><b>MCP servers</b> with the same name: local beats this repo's .mcp.json beats yours.<br><b>Skills</b> with the same name: yours beats the repo's; plugin skills are namespaced, so they never clash.<br><b>Hooks</b> never replace each other: every matching one runs.</div></div>`;
+  const hooks=[].concat(r.hook.map(x=>[x,'repo']),r.on.flatMap(p=>(M.S.plugins[p]?.contents?.hooks||[]).map(x=>[x,p.split('@')[0]])),U.hook.map(x=>[x,'you']));
+  const seen=new Set();const hk=hooks.filter(([x,o])=>{const k=x.name+o;return !seen.has(k)&&seen.add(k)});
+  s+=`<div class="panel"><div class="eyebrow"><span class="kd k-hook"></span>Hooks that will run · ${hk.length}</div><div style="margin-top:5px">${hk.length?hk.map(([x,o])=>`<div class="hk"><span class="nm link" data-lib="hook:${esc(x.name)}" title="${esc(x.command)}">${esc(x.name)}</span><span class="dim" style="font-size:11px">${esc(x.event)}</span>${x.addsContext?'<span class="badge warn" title="Whatever it prints to stdout is added to the conversation">can add context</span>':''}<span class="badge ${o==='repo'?'':o==='you'?'user':'plugin'}">${esc(o)}</span></div>`).join(''):'<div class="dim" style="font-size:12px">None.</div>'}</div></div>`;
+  const conf=[];
+  for(const d of r.drift||[])conf.push([d.label,`is shared with ${Object.values(d.versions).reduce((a,b)=>a+b,0)-1} other repos in ${Object.keys(d.versions).length} versions. This repo has the ${verLabel(d,d.mine)}.`,`md:@${d.key.slice(7)}`]);
+  for(const i of r.broken||[])conf.push(['@'+i.ref,`in ${i.from} points at nothing, so it loads nothing.${i.pluginGuess?` The file it means is inside the ${i.pluginGuess.plugin.split('@')[0]} plugin, which imports can't reach.`:''}`]);
+  for(const it of [...r.skill,...r.agent]){const n=dupNote(it.kind,it.name);if(n)conf.push([it.name,n+'.',it.kind+':'+it.name])}
+  for(const p of r.plugin)if(M.S.plugins[p.key]?.missing&&p.on)conf.push([p.key,'is enabled but not installed on this machine.']);
+  if(r.md.files.length&&!r.md.loaded)conf.push(['AGENTS.md','is the only instruction file, and Claude Code doesn\'t read it without a CLAUDE.md that imports it.']);
+  if(r.md.tok>HEAVY)conf.push(['Instructions',`are ≈${fk(r.md.tok)} tokens, loaded before every first message.`]);
+  s+=`<div class="panel"><div class="eyebrow">Worth a look · ${conf.length}</div><div style="margin-top:3px">${conf.length?conf.map(([b,t,l])=>`<div class="cf"><b>${esc(b)}</b> ${esc(t)}${l?` <span class="link" data-lib="${esc(l)}">Details</span>`:''}</div>`).join(''):'<div class="dim" style="font-size:12px;padding-top:4px">Nothing flagged.</div>'}</div></div>`;
+  $('#side').innerHTML=s;
+}
+/* A summary of the stack, sent with a question so the agent starts from what's actually loaded. */
+function stackContext(r,a){
+  // Names come from files in the repo: keep each to one line so none can pose as a line of the prompt.
+  const one=x=>String(x).replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g,' ');
+  const names=(l,n=12)=>l.length?l.slice(0,n).map(one).join(', ')+(l.length>n?` and ${l.length-n} more`:''):'none';
+  // Every line is one line: a name with a line break in it can't start a line of its own.
+  return stackContextLines(r,a,one,names).map(one).join('\n');
+}
+function stackContextLines(r,a,one,names){
+  if(a==='claude'){
+    const U=M.you,P=[...new Set([...r.on,...U.on])];
+    const files=predictedSeq(r,'claude').files.map(f=>f.file);
+    const later=r.md.rules.filter(x=>!x.startup).length;
+    return [`What Claude Code loads in ${r.path}, according to Context Inspector:`,
+      `- Instructions, in order (≈${fk(r.md.tok)} tokens): ${files.join(', ')||'none'}${later?`; plus ${later} rules in .claude/rules that load only for matching files`:''}`,
+      `- Skills: yours (~/.claude/skills): ${names(U.skill.map(s=>s.name))}; this repo's (.claude/skills): ${names(r.skill.map(s=>s.name))}${P.map(p=>`; from the ${p} plugin: ${(M.S.plugins[p]?.contents?.skills||[]).length}`).join('')}`,
+      `- Plugins: ${r.plugin.map(p=>`${p.key} (${p.on?'on':'off'}, in .claude/${p.file||'settings.json'})`).concat(U.plugin.map(p=>`${p.key} (${p.on?'on':'off'}, in ~/.claude/settings.json)`)).join('; ')||'none'}`,
+      `- MCP servers: ${[...M.S.starling.mcp.map(n=>n+' (added by Starling, local scope)'),...U.mcp.map(m=>m.name+' (~/.claude.json)'),...r.mcp.map(m=>m.name+' ('+m.source+')'),...(M.S.agents?.claude?.connectors||[]).map(c=>c.name+' (claude.ai connector)')].join(', ')||'none'}`,
+      `- Hooks: ${[...r.hook.map(x=>`${x.name} (${x.event}, ${x.source})`),...r.on.flatMap(p=>uniq(M.S.plugins[p]?.contents?.hooks||[]).map(x=>`${x.name} (${x.event}, ${p} plugin)`))].join(', ')||'none'}`,
+      r.raw.outputStyle?`- Output style: ${r.raw.outputStyle.value} (from ${r.raw.outputStyle.from})`:null,
+      `- Auto-memory: ${r.mem.files.length?r.mem.dir:'none'}`].filter(Boolean);
+  }
+  const ags=a==='all'?agentsPresent():[a];
+  return [`What each agent loads in ${r.path}, according to Context Inspector:`,...ags.map(x=>{const v=view(x,r);if(!v)return null;
+    return `- ${AGENT_META[x].name}${v.gate.ok&&!v.gate.soft?'':' (folder not trusted)'}: instructions ${v.instr.map(i=>i.rel).join(', ')||'none'} (≈${fk(v.tok)} tokens); ${v.skills.length} skills, this repo's: ${names(v.repoSkills)}${v.mcp?`; MCP: ${names(v.mcp)}`:''}`}).filter(Boolean)];
+}
+function stackAsk(r,a){
+  const el=$('#stackAsk');if(!el)return;
+  renderAsk(el,null,null,{title:`Ask an agent about this stack`,path:r.path,context:stackContext(r,a),draftKey:'stack:'+r.id+':'+a,
+    placeholder:a==='claude'?'e.g. How can I stop a plugin’s skills from loading in this project without turning the plugin off everywhere?':'e.g. How do I give Codex the same instructions Claude gets here?'});
+}
+
+/* What the session should receive, in order, and a button that asks the agent itself. */
+const checks={};
+function predictedSeq(r,a){
+  if(a==='claude'){
+    const A=M.S.agents?.claude||{},U=M.you,out=[],seen=new Set(),push=(f,label)=>{if(f&&f.abs&&!seen.has(f.abs)){seen.add(f.abs);out.push({file:f.file,label:label||f.rel||f.name})}};
+    (A.managed||[]).filter(f=>f.rel.endsWith('.md')).forEach(f=>push(f,'managed CLAUDE.md'));
+    U.md.files.forEach(f=>push(f,'~/.claude/CLAUDE.md'));(U.raw.rules||[]).filter(x=>x.startup).forEach(x=>push(x,'~/.claude/'+x.rel));
+    for(const f of r.md.files.filter(f=>f.loaded&&!f.viaImport&&f.rel!=='CLAUDE.local.md')){push(f);f.imports.filter(i=>i.exists).forEach(i=>push(i,'@'+i.ref))}
+    r.md.rules.filter(x=>x.startup).forEach(x=>push(x));
+    const lm=r.md.files.find(f=>f.rel==='CLAUDE.local.md');if(lm)push(lm);
+    const mi=r.mem.files.find(f=>f.name==='MEMORY.md');if(mi)push({...mi,abs:mi.abs||mi.file},'MEMORY.md (auto-memory)');
+    const other=[r.raw.outputStyle?`Output style: ${r.raw.outputStyle.value}`:null,'MCP server instructions (from servers that give them)','Skills list',...[...r.hook,...r.on.flatMap(p=>M.S.plugins[p]?.contents?.hooks||[]),...U.hook].filter(x=>x.addsContext).map(x=>`Hook output, if it prints any: ${x.event} (${x.name})`)].filter(Boolean);
+    return {files:out,other:[...new Set(other)]};
+  }
+  const v=view(a,r);return {files:(v?.instr||[]).map(i=>({file:i.file,label:i.rel})),other:[]};
+}
+function seqPanel(r,a){
+  const p=predictedSeq(r,a),c=checks[r.id+'|'+a];
+  const done=!!(c&&!c.error&&!c.running&&c.files);
+  const said=done?new Set(c.files.map(f=>f.replace(/^.*\//,'')===f?f:f)):null;
+  const hit=(f)=>said&&(said.has(f.file)||[...said].some(x=>x.endsWith('/'+f.file.split('/').pop())&&a!=='claude'));
+  const extra=done?c.files.filter(x=>!p.files.some(f=>f.file===x||(a!=='claude'&&x.endsWith('/'+f.file.split('/').pop()))||x===f.file.split('/').pop())):[];
+  const order=done&&a==='claude'?c.files.filter(x=>p.files.some(f=>f.file===x)).join('|')===p.files.filter(f=>c.files.includes(f.file)).map(f=>f.file).join('|'):true;
+  return `<div class="panel"><div class="eyebrow">${esc(AGENT_META[a].name)} receives, in order</div>
+    <ol class="seq">${p.files.map(f=>`<li><span class="nm link" data-open="${esc(f.file)}">${esc(f.label)}</span>${said?(hit(f)?'<span class="ok">✓ confirmed</span>':'<span class="no">✗ not seen</span>'):'<span></span>'}</li>`).join('')||'<li class="plain"><span class="dim">no instruction files</span><span></span></li>'}
+    ${p.other.map(o=>`<li class="plain"><span class="dim" style="font-size:11.5px">${esc(o)}</span><span></span></li>`).join('')}
+    ${extra.map(x=>`<li class="plain"><span class="nm">${esc(x)}</span><span class="no">+ not predicted</span></li>`).join('')}</ol>
+    ${done?`<div class="how">${esc(AGENT_META[a].short)} confirmed this ${new Date(c.at).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}${order?'':'; it listed them in a different order'}.${c.other?.length?' It also reported: '+esc(c.other.slice(0,8).join('; '))+'.':''}</div>`:''}
+    ${c?.error?`<div class="callout" style="margin-top:6px"><span>⚠</span><span>${esc(c.error)}</span></div>`:''}
+    ${r.raw.from==='starling'?`<div style="margin-top:8px;display:flex;gap:8px;align-items:center"><button class="btn" type="button" data-check="${esc(r.id)}" data-agent="${a}" ${c?.running?'disabled':''}>${c?.running?'Asking…':`Check with ${esc(AGENT_META[a].short)}`}</button><span class="dim" style="font-size:11px">Starts ${esc(AGENT_META[a].short)} headless in ${esc(r.path)}${a==='claude'?' with no tools and no MCP servers':a==='codex'?' in a read-only sandbox':''}, and asks what it loaded. The repo's hooks run, as in any session there. Nothing is saved.</span></div>`:`<div class="dim" style="font-size:11px;margin-top:8px">Checking is available for your Starling projects. Add ${esc(r.name)} as a project to check it.</div>`}</div>`;
+}
+document.addEventListener('click',async e=>{
+  const b=e.target.closest('[data-check]');if(!b)return;e.stopPropagation();
+  const k=b.dataset.check+'|'+b.dataset.agent;checks[k]={running:true};renderStack();
+  try{checks[k]=await call('checkAgent',{repo:b.dataset.check,agent:b.dataset.agent})}catch(err){checks[k]={error:`Couldn't ask: ${err.message||err.code}`}}
+  renderStack();
+});
+function renderOtherStack(r){
+  const ags=agentsPresent();
+  if(st.agent==='all'){
+    const ag=agreement(r);
+    let h=`<div class="callout ${ag.state==='same'?'info':''}" style="margin-bottom:10px"><span>${ag.state==='same'?'✓':'⚠'}</span><span><b>${esc(ag.text[0].toUpperCase()+ag.text.slice(1))}.</b> What each agent starts with in ${esc(r.name)}.</span></div><div class="cols">`;
+    for(const a of ags){const v=view(a,r);if(!v)continue;const R=a==='claude'?null:r.raw[a];
+      h+=`<div class="panel lenscard" data-lens="${a}" title="Open ${esc(AGENT_META[a].name)}'s full stack"><h3>${esc(AGENT_META[a].name)}<span class="sp" style="flex:1"></span><span class="tok">≈${fk(v.tok+v.skillTok)} tok</span></h3>
+        <div class="dim" style="font-size:11.5px">${a==='claude'?'reads CLAUDE.md and its @imports':a==='codex'?'reads AGENTS.md, first 32 KiB':'reads AGENTS.md, else CLAUDE.md, when trusted'}${v.gate.ok&&!v.gate.soft?'':' · <b style="color:var(--ce-warn)">not trusted</b>'}</div>
+        <div class="sect">Instructions · ≈${fk(v.tok)}</div>${v.instr.length?v.instr.map(i=>`<div><span class="chip link" data-open="${esc(i.file)}">${esc(i.rel)}</span> <span class="tok">≈${fk(i.tok)}</span></div>`).join(''):`<div class="dim" style="font-size:12px">${v.would?.length?`none until trusted (${esc(v.would[0].rel)})`:'none'}</div>`}
+        <div class="sect">Skills · ${v.skills.length} · ≈${fk(v.skillTok)}</div><div>${chips(v.repoSkills,6,null,'skill')}${v.repoSkills.length?'':'<span class="dim" style="font-size:12px">none of this repo\'s own</span>'}${R?.wouldSkills?.length?` <span class="rnote warn">+${R.wouldSkills.length} once trusted</span>`:''}</div>
+        ${v.mcp?`<div class="sect">MCP · ${v.mcp.length}</div><div>${chips(v.mcp,6,null,'mcp')}</div>`:''}
+        ${agentNotes(a,r,v).map(n=>`<div class="callout" style="font-size:11.5px"><span>⚠</span><span>${esc(n)}</span></div>`).join('')}
+        <div><button class="btn ghost" type="button" data-lens="${a}">${esc(AGENT_META[a].short)}'s full stack →</button></div></div>`}
+    $('#stack').innerHTML=h+'</div><div class="panel ask" id="stackAsk" style="margin-top:10px"></div>';stackAsk(r,'all');
+    $('#side').innerHTML=`<div class="panel"><div class="eyebrow">Instruction files</div><div style="margin-top:4px">${(()=>{const files={};ags.forEach(a=>{const v=view(a,r);v&&v.instr.forEach(i=>{(files[i.file]=files[i.file]||{...i,by:[]}).by.push(a)})});
+      return Object.values(files).map(f=>`<div class="cf"><span class="link mono" data-open="${esc(f.file)}">${esc(f.rel)}</span> <span class="dim">${f.by.map(a=>AGENT_META[a].short).join(', ')}</span></div>`).join('')||'<div class="dim">None.</div>'})()}</div></div>`;
+    return;
+  }
+  const a=st.agent,v=view(a,r),G=M.S.agents[a],R=r.raw[a];
+  let h='';
+  if(a==='codex'){
+    h+=layer(1,'Codex built-ins','~/.codex/skills/.system','Ship with Codex.',lrow('skill','Skills',chips(G.skills.filter(s=>s.scope==='built-in').map(s=>s.name),12,null,'skill'),''));
+    h+=layer(2,'You','~/.codex · ~/.agents/skills','Every repo.',lrow('md','Instructions',G.instructions.length?G.instructions.map(f=>`<span class="chip link" data-open="${esc(f.file)}">${esc(f.file)}</span>`).join(''):'<span class="chip ghost">no ~/.codex/AGENTS.md</span>','')+
+      lrow('skill','Skills',chips(G.skills.filter(s=>s.scope!=='built-in').map(s=>s.name),12,null,'skill'),'<span class="dim" style="font-size:11px">~/.agents/skills</span>')+
+      lrow('mcp','MCP',chips(G.mcp.map(m=>m.name),9,null,'mcp'),`<button class="btn ghost" type="button" data-open="${esc(G.config)}">View config</button>`)+(G.model?lrow('plugin','Model',`<span class="chip">${esc(G.model)}</span>`,''):''));
+    let pb='';
+    pb+=R.instructions.length?R.instructions.map(f=>lrow('md','Instructions',`<span class="chip link" data-open="${esc(f.file)}">${esc(f.rel)}</span><span class="dim" style="font-size:11px">${f.lines} lines</span>`,`<span class="tok ${v.truncated?'warn':''}">≈${fk(v.tok)} tok${v.truncated?' · cut':''}</span>`)).join(''):lrow('md','Instructions',`<span class="chip ${r.md.files.some(f=>f.rel==='CLAUDE.md')?'warn':'ghost'}">no AGENTS.md</span>${r.md.files.some(f=>f.rel==='CLAUDE.md')?'<span class="dim" style="font-size:11px">CLAUDE.md is here, but Codex doesn\'t read it</span>':''}`,'');
+    if(R.skills.length)pb+=lrow('skill','Skills',chips(R.skills.map(s=>s.name),8,null,'skill'),`<span class="tok">.agents/skills · ${R.skills.length}</span>`);
+    if(R.config)pb+=lrow('plugin','Config',`<span class="chip link ${R.trusted?'':'off'}" data-open="${esc(R.config.file)}">.codex/config.toml</span><span class="dim" style="font-size:11px">${R.trusted?'applies':'ignored until trusted'}${R.config.keys.length?' · '+esc(R.config.keys.join(', ')):''}</span>`,'');
+    if(R.mcp.length)pb+=lrow('mcp','MCP',chips(R.mcp.map(m=>m.name),9,null,'mcp'),'');
+    h+=layer(3,'This repo',r.path,'What Codex picks up from the repo.',pb);
+    h+=layer(4,'Access',R.trusted?'trusted':'not trusted',R.trusted?'Listed as trusted in ~/.codex/config.toml.':'Codex still reads AGENTS.md; project config waits for trust.',lrow('plugin','Trust',`<span class="chip ${R.trusted?'':'ghost'}">${R.trusted?'trusted':'not trusted'}</span>`,''),!R.trusted&&!R.config);
+  } else {
+    h+=layer(1,'Muse built-ins','built into Muse','Ship with Muse.',lrow('skill','Skills',chips(G.skills.filter(s=>s.scope==='built-in').map(s=>s.name),12,null,'skill'),`<span class="tok">≈${fk(G.skills.filter(s=>s.scope==='built-in').reduce((a,s)=>a+(s.tokens||0),0))} tok</span>`));
+    const pers=G.skills.filter(s=>s.scope!=='built-in');
+    h+=layer(2,'Personal','~/.claude/skills · ~/.agents/skills','Muse picks up your Claude and agents skills.',lrow('skill','Skills',chips(pers.map(s=>s.name),12,null,'skill'),`<span class="tok">≈${fk(pers.reduce((a,s)=>a+(s.tokens||0),0))} tok</span>`));
+    let pb='';
+    if(R.trusted){pb+=R.instructions.length?R.instructions.map(f=>lrow('md','Instructions',`<span class="chip link" data-open="${esc(f.file)}">${esc(f.rel)}</span><span class="dim" style="font-size:11px">${f.lines} lines</span>`,`<span class="tok">≈${fk(tokOf(f.bytes))} tok</span>`)).join(''):lrow('md','Instructions','<span class="chip ghost">none</span>','');
+      if(R.skills.length)pb+=lrow('skill','Skills',chips(R.skills.map(s=>s.name),8,null,'skill'),`<span class="tok">${R.skills.length}</span>`)}
+    else{pb+=lrow('md','Instructions',R.wouldRead.length?`<span class="chip off link" data-open="${esc(R.wouldRead[0].file)}">${esc(R.wouldRead[0].rel)}</span><span class="dim" style="font-size:11px">not loaded until trusted</span>`:'<span class="chip ghost">none</span>','');
+      if(R.wouldSkills.length)pb+=lrow('skill','Skills',chips(R.wouldSkills.map(s=>s.name),8,null,'skill'),`<span class="tok">${R.wouldSkills.length} once trusted</span>`)}
+    h+=layer(3,'This repo',r.path,R.trusted?'Trusted, so Muse loads it.':'Not trusted, so Muse loads none of it.',pb,!R.trusted);
+    h+=layer(4,'Access',R.trusted?'trusted':'not trusted','~/.config/muse/trust.json',lrow('plugin','Trust',`<span class="chip ${R.trusted?'':'warn'}">${R.trusted?'trusted':'not trusted'}</span>`,R.trusted?'':`<button class="btn ghost" type="button" data-copy="${esc('cd '+shq(r.path)+' && muse')}">Copy command</button>`));
+  }
+  $('#stack').innerHTML=h+'<div class="panel ask" id="stackAsk" style="margin-top:4px"></div>';stackAsk(r,a);
+  const parts=[['Instructions','md',v.tok],['Skill descriptions ('+v.skills.length+')','skill',v.skillTok]],tot=parts.reduce((x,p)=>x+p[2],0)||1;
+  const notes=agentNotes(a,r,v),ag=agreement(r);
+  $('#side').innerHTML=seqPanel(r,a)+`<div class="panel"><div class="eyebrow">Loaded at session start</div><div style="margin-top:7px" class="bigtok">≈${fk(tot)}<small>tokens before you type</small></div>
+    <div class="bud">${parts.filter(x=>x[2]).map(x=>`<i class="k-${x[1]}" style="width:${x[2]/tot*100}%;background:var(--c)"></i>`).join('')}</div>
+    ${parts.map(x=>`<div class="bl"><span class="kd k-${x[1]}"></span><span class="sp">${esc(x[0])}</span><span class="val">${x[2]?fk(x[2]):'—'}</span></div>`).join('')}
+    <div class="dim" style="font-size:11px;margin-top:7px">${a==='muse'?'Skill costs are Muse\'s own estimates. ':''}Not counted: MCP tool schemas and the system prompt.</div></div>
+    <div class="panel"><div class="eyebrow">Compared with the other agents</div><div class="cf"><span class="agree ${ag.state}">${esc(ag.text)}</span> <span class="link" data-lens="all">Compare all</span></div></div>
+    <div class="panel"><div class="eyebrow">Worth a look · ${notes.length}</div>${notes.map(n=>`<div class="cf">${esc(n)}</div>`).join('')||'<div class="dim" style="font-size:12px;padding-top:4px">Nothing flagged.</div>'}</div>`;
+}
+document.addEventListener('click',e=>{
+  const m=e.target.closest('[data-more]');if(m){const rest=JSON.parse(m.dataset.rest||'[]');m.insertAdjacentHTML('beforebegin',chips(rest,rest.length,null,m.dataset.kind||null));m.remove();return}
+  if(e.target.closest('[data-pick-plugin]')){st.sel={r:st.stack,k:'plugin'};save();renderMap();go('map')}
+});
+
+/* ── MCP: what each server offers, asked of the server itself ── */
+// Listing a server's tools starts it (or connects to it), so it happens only when you ask.
+const mcpSeen={},mcpDone={};
+const mcpKey=(name,opts)=>JSON.stringify([name,opts?.agent||'claude',opts?.repo||'']);
+function mcpLoad(name,opts){const k=mcpKey(name,opts);return mcpSeen[k]??=call('mcpTools',{name,...(opts||{})}).catch(e=>({ok:false,error:e.message||e.code})).then(r=>(mcpDone[k]=r))}
+function mcpBudgetRow(list){
+  const rs=list.map(x=>mcpDone[mcpKey(x.name,{repo:x.repo})]);
+  if(rs.some(r=>!r))return `<div class="bl"><span class="kd k-mcp"></span><span class="sp">MCP tool schemas (${list.length} servers)</span><span class="val"><span class="link" data-measure="${esc(JSON.stringify(list))}">Measure</span></span></div>
+    <div class="dim" style="font-size:11px">Measuring starts each server, or connects to it, and asks for its tools. A repo's .mcp.json servers are skipped unless the repo is a Starling project and you've approved them in Claude Code.</div>`;
+  const ok=rs.filter(r=>r.ok),tot=ok.reduce((a,r)=>a+r.tokens,0),bad=list.filter((x,i)=>!rs[i].ok).map(x=>x.name);
+  return `<div class="bl"><span class="kd k-mcp"></span><span class="sp">MCP tool schemas (${ok.reduce((a,r)=>a+r.tools.length,0)} tools)</span><span class="val">${fk(tot)}</span></div>
+    <div class="dim" style="font-size:11px">Measured by asking each server. Claude Code may hold back large tool sets until they're needed, so this is the most they cost.${bad.length?` Not measured: ${esc(bad.join(', '))}.`:''}</div>`;
+}
+document.addEventListener('click',async e=>{const c=e.target.closest('[data-connectors]');if(!c)return;e.stopPropagation();c.disabled=true;c.textContent='Checking…';
+  try{await call('checkConnectors');await load(true)}catch(err){toast(`Couldn't check connectors: ${err.message||err.code}`,true);c.disabled=false}});
+document.addEventListener('click',async e=>{const m=e.target.closest('[data-measure]');if(!m)return;e.stopPropagation();m.textContent='measuring…';
+  const list=JSON.parse(m.dataset.measure);await Promise.all(list.map(x=>mcpLoad(x.name,{repo:x.repo})));renderStack()});
+
+/* ── C · LIBRARY ── */
+const KLAB={md:'Instructions',skill:'Skills',agent:'Agents & commands',plugin:'Plugins',mcp:'MCP servers',hook:'Hooks',mem:'Memory'};
+const kindOf=it=>it.kind==='command'||it.kind==='style'?'agent':it.kind;
+function filtered(){
+  const L=st.lib;
+  const reader=st.agent==='all'?null:st.agent;
+  return Object.values(M.items).filter(it=>kindOf(it)===L.kind&&(!L.scope||it.copies.some(c=>c.scope===L.scope))&&(!reader||it.copies.some(c=>c.readers?.has(reader)))&&
+    (!L.flag||(L.flag==='dup'&&it.dup)||(L.flag==='diverge'&&it.diverge&&it.name.startsWith('@'))||(L.flag==='heavy'&&it.heavy)||(L.flag==='broken'&&it.broken))&&(!L.q||it.name.toLowerCase().includes(L.q.toLowerCase())))
+   .sort((a,b)=>(b.broken-a.broken)||(b.diverge-a.diverge)||(b.dup-a.dup)||(b.heavy-a.heavy)||a.name.localeCompare(b.name));
+}
+function renderLib(){
+  const all=Object.values(M.items),L=st.lib;
+  let f='<h4>Kind</h4>'+Object.keys(KLAB).map(k=>`<div class="fi ${L.kind===k?'on':''}" data-kind="${k}"><span class="kd k-${k}"></span>${KLAB[k]}<span class="ct">${all.filter(i=>kindOf(i)===k).length}</span></div>`).join('');
+  if(agentsPresent().length>1)f+='<h4>Read by</h4>'+['all',...agentsPresent()].map(a=>`<div class="fi ${st.agent===a?'on':''}" data-lens="${a}">${a==='all'?'Any agent':AGENT_META[a].name}<span class="ct">${a==='all'?'':all.filter(i=>i.copies.some(c=>c.readers?.has(a))).length}</span></div>`).join('');
+  f+='<h4>Lives in</h4>'+[['user','You'],['plugin','Plugins'],['repo','Repos'],['built-in','Built-in'],['starling','Starling']].map(([s,l])=>`<div class="fi ${L.scope===s?'on':''}" data-scope="${s}"><span class="badge ${s}">${l}</span><span class="ct">${all.filter(i=>i.copies.some(c=>c.scope===s)).length}</span></div>`).join('');
+  const cnt=(fl)=>all.filter(i=>fl(i)).length;
+  f+='<h4>Needs attention</h4>'+[['dup','Defined twice',i=>i.dup],['diverge','Shared, diverging',i=>i.diverge&&i.name.startsWith('@')],['heavy','Over 8k tokens',i=>i.heavy],['broken','Broken @import',i=>i.broken]].map(([id,l,fl])=>`<div class="fi warn ${L.flag===id?'on':''}" data-flag="${id}">${l}<span class="ct">${cnt(fl)}</span></div>`).join('');
+  $('#fac').innerHTML=f;
+  const list=filtered();
+  $('#lcount').textContent=list.length+' items';
+  if(!list.find(i=>i.key===L.sel))L.sel=list[0]?.key||null;
+  $('#lst').innerHTML=list.map(it=>{
+    const sc=[...new Set(it.copies.map(c=>c.scope==='repo'?(it.copies.filter(x=>x.scope==='repo').length>1?'repos':c.where):c.scope==='plugin'?c.where:c.scope))];
+    const tok=Math.max(0,...it.copies.map(c=>c.tok||0));
+    const mark=it.broken?'not found':it.diverge?`${new Set(it.copies.map(c=>c.hash)).size} versions`:it.dup?`×${new Set(it.copies.map(c=>c.where)).size}`:'';
+    return `<div class="li ${it.key===L.sel?'on':''}" data-sel="${esc(it.key)}"><span class="kd k-${it.kind}"></span><span class="nm">${esc((it.kind==='command'?'/':'')+it.name)}</span>${mark?`<span class="cp">${esc(mark)}</span>`:''}<span class="wh">${tok?`<span class="mono" style="${tok>HEAVY?'color:var(--ce-warn);font-weight:600':'color:var(--ce-ink3)'}">${fk(tok)}</span>`:''}${sc.slice(0,3).map(s=>`<span class="badge ${['user','plugin','starling'].includes(s)?s:it.copies.find(c=>c.where===s)?.scope||''}">${esc(s==='user'?'you':s)}</span>`).join('')}${sc.length>3?`<span class="dim" style="font-size:11px">+${sc.length-3}</span>`:''}</span></div>`}).join('')||'<div class="dim" style="padding:14px">Nothing matches.</div>';
+  renderDet(M.items[L.sel]);
+}
+let cmp=null;
+function pluginDetail(it){
+  const P=M.S.plugins[it.name],c=P?.contents,on=[...M.repos.filter(r=>r.plugin.some(p=>p.key===it.name)),...(M.you.plugin.some(p=>p.key===it.name)?[M.you]:[])];
+  let h=`<div class="ds"><h5>Package</h5><div class="cf">${P?.missing?'<b style="color:var(--ce-warn)">Not installed on this machine.</b> Enabled somewhere, so it loads nothing there.':`version ${esc((P.version||'').slice(0,12))} · <span class="mono">${esc(P.installPath||'')}</span>`}</div>${(P?.docs||[]).map(d=>`<div class="cf"><span class="link mono" data-open="${esc(d)}">${esc(d.split('/').slice(-2).join('/'))}</span></div>`).join('')}</div>`;
+  h+=`<div class="ds"><h5>Enabled in · ${on.length}</h5>${on.map(r=>{const p=r.plugin.find(p=>p.key===it.name);return `<div class="hk"><span class="nm">${esc(r.name)}</span><span class="dim" style="font-size:11px">${esc(p.file||'settings.json')}</span><button class="tg ${p.on?'on':''}" type="button" data-plugin="${esc(it.name)}" data-target="${r.type==='user'?'user':esc(r.id)}" data-on="${p.on?1:0}"></button></div>`}).join('')||'<div class="dim">Nowhere.</div>'}</div>`;
+  if(c)for(const [k,label,kind] of [['skills','Skills','skill'],['agents','Agents','agent'],['commands','Commands','command'],['styles','Output styles','style']])if(c[k].length)
+    h+=`<div class="ds"><h5>${label} · ${c[k].length}</h5><div style="display:flex;flex-wrap:wrap;gap:4px">${c[k].map(x=>`<span class="chip" data-lib="${esc(kind+':'+x.name)}">${esc(x.name)}</span>`).join('')}</div></div>`;
+  if(c?.hooks.length){const seen=new Set();h+=`<div class="ds"><h5>Hooks</h5>${c.hooks.filter(x=>!seen.has(x.name)&&seen.add(x.name)).map(x=>`<div class="hk"><span class="nm link" data-lib="hook:${esc(x.name)}">${esc(x.name)}</span><span class="dim" style="font-size:11px">${esc(x.event)}</span></div>`).join('')}</div>`}
+  return h;
+}
+function renderDet(it,root){
+  root=root||document.getElementById('det');const q=sel=>root.querySelector(sel);root.__item=it;
+  if(!it){root.innerHTML='<div class="pad dim">Pick an item.</div>';return}
+  const many=it.copies.length>1, editable=['skill','agent','command','style'].includes(it.kind);
+  let h=`<div class="detb"><div class="dh"><div class="eyebrow"><span class="kd k-${it.kind}"></span>${esc(it.kind==='md'?'Instructions':it.kind)}${many?` · <span style="color:${it.diverge||it.dup?'var(--ce-warn)':'inherit'}">${it.copies.length} copies</span>`:''}</div><h2>${esc((it.kind==='command'?'/':'')+it.name)}</h2>`;
+  if(it.broken){const c=it.copies.find(c=>c.pluginGuess);h+=`<div style="font-size:12px;color:var(--ce-warn)">⚠ Referenced as an @import, but no such file exists, so it loads nothing.${c?` It reads like a path inside the ${esc(c.pluginGuess.plugin.split('@')[0])} plugin; imports resolve relative to the importing file and can't reach into plugins. The file is at <span class="link mono" data-open="${esc(c.pluginGuess.file)}">${esc(c.pluginGuess.file)}</span>.`:''}</div>`}
+  else if(it.dup)h+=`<div style="font-size:12px;color:var(--ce-warn)">⚠ Defined in ${new Set(it.copies.map(c=>c.where)).size} places${it.diverge?', and the copies differ':''}.${it.copies[0].scope==='user'&&it.copies.some(c=>c.scope==='repo')?' Claude Code gives your personal (~/.claude) copy precedence over a repo\'s.':''}</div>`;
+  else if(it.diverge)h+=`<div style="font-size:12px;color:var(--ce-warn)">⚠ Imported by ${it.copies.length} repos in ${new Set(it.copies.map(c=>c.hash)).size} versions.</div>`;
+  h+='</div>';
+  // Copies.
+  const vers={};it.copies.forEach(c=>{if(c.hash)vers[c.hash]=(vers[c.hash]||0)+1});
+  const vname={};Object.entries(vers).sort((a,b)=>b[1]-a[1]).forEach(([v],i)=>vname[v]=Object.keys(vers).length>1?String.fromCharCode(65+i):'');
+  h+=`<div class="ds"><h5>${many?'Copies':'Location'}${many&&it.diverge?'<span style="flex:1"></span><span style="text-transform:none;letter-spacing:0;font-weight:400">pick two to compare</span>':''}</h5>`+
+    it.copies.map((c,i)=>`<div class="copy">${many&&it.diverge?`<input type="checkbox" data-cmp="${i}" ${cmp&&(cmp.a===i||cmp.b===i)?'checked':''}>`:`<span class="badge ${c.scope}">${esc(c.scope==='user'?'you':c.scope)}</span>`}<span class="pth" ${c.file&&!c.broken?`data-open="${esc(c.file)}"`:''} title="${esc(c.file||'')}">${esc(c.file||c.where)}</span><span class="mono dim">${vname[c.hash]?'version '+vname[c.hash]:''}</span><span class="meta">${many&&it.diverge?`<span class="badge ${c.scope}" style="margin-right:6px">${esc(c.where)}</span>`:''}${c.pathScoped?`Loads only while Claude works on ${esc(c.pathScoped.join(', '))}`:c.notLoaded?'Not read by Claude Code on its own':c.loads?.length?'Loads in '+esc(c.loads.length>4?c.loads.slice(0,4).join(', ')+` and ${c.loads.length-4} more`:c.loads.join(', ')):c.scope==='plugin'?'Enabled nowhere':''}${c.readers?` · read by ${c.readers.size?[...c.readers].map(a=>AGENT_META[a].short).join(', '):'no agent'}`:''}${c.lines?` · ${c.lines} lines`:''}${c.tok?` · ≈${fk(c.tok)} tokens at session start`:''}${c.files>1?` · ${c.files} files`:''}${c.mtime?` · edited ${new Date(c.mtime).toLocaleDateString([], {day:'numeric',month:'short'})}`:''}${c.event?` · ${esc(c.event)}${c.matcher&&c.matcher!=='*'?' · '+esc(c.matcher):''}`:''}${c.n?` · ${c.n} files`:''}</span></div>`).join('')+'</div>';
+  if(it.copies.some(c=>c.scope==='built-in'&&!c.file))h+=`<div class="ds"><div class="dim" style="font-size:12px">${esc(it.copies.find(c=>c.scope==='built-in'&&!c.file).where)} ships this skill inside the app, so only its name and description can be read; the description below is what that agent sees before it decides to use it.</div></div>`;
+  h+='<div id="cmpOut"></div>';
+  // Frontmatter editor.
+  if(editable){
+    const c=it.copies.find(x=>x.scope!=='plugin'&&x.scope!=='built-in'&&x.file)||it.copies[0], ro=c.scope==='plugin'||c.scope==='built-in'||!c.file;
+    h+=`<div class="ds"><h5>Frontmatter · what ${c.readers?.size?[...c.readers].map(x=>AGENT_META[x].short).join(' and '):'the agent'} sees before opening the file${it.copies.length>1?`<span style="flex:1"></span><span style="text-transform:none;letter-spacing:0;font-weight:400">${esc(c.where)}'s copy</span>`:''}</h5><div class="fld">
+      <label>name</label><input id="fmName" value="${esc(c.name)}" ${ro?'readonly':''}>
+      <label>description</label><textarea id="fmDesc" ${ro?'readonly':''}>${esc(c.description)}</textarea>
+      <span class="hint" id="fmHint">≈${tokOf((c.description||'').length)} tokens, loaded in ${esc((c.loads||[]).length>3?(c.loads.length)+' places':(c.loads||[]).join(', ')||'nowhere')}. This text decides when ${c.readers?.size?[...c.readers].map(a=>AGENT_META[a].short).join(' and '):'an agent'} reaches for it.${ro?' Read-only here: '+(c.scope==='built-in'?'it ships with the agent.':'plugin files are managed by the plugin.'):''}</span>
+    </div></div>`;
+  }
+  if(it.kind==='mem'){h+=`<div class="ds"><h5>Files</h5>${it.copies[0].files.map(f=>`<div class="cf" style="padding:4px 0"><span class="link mono" data-open="${esc(f.file)}">${esc(f.name)}</span> <span class="dim">${fk(tokOf(f.bytes))} tokens</span></div>`).join('')}</div>`}
+  if(it.kind==='md'&&!it.broken&&!many){h+=`<div class="ds pvwrap"><h5>Contents</h5><div class="md" id="pv">Loading…</div></div>`}
+  // Skills, agents, commands and styles show their file right here, under the frontmatter.
+  const inlineFile=editable?(it.copies.find(x=>x.scope!=='plugin'&&x.scope!=='built-in'&&x.file)||it.copies.find(x=>x.file))?.file||null:null;
+  if(inlineFile)h+=`<div class="ds pvwrap"><h5>Contents${it.copies.length>1?`<span style="flex:1"></span><span style="text-transform:none;letter-spacing:0;font-weight:400">${esc(it.copies.find(x=>x.file===inlineFile).where)}'s copy</span>`:''}</h5><div class="md" id="pv">Loading…</div></div>`;
+  if(it.kind==='plugin')h+=pluginDetail(it);
+  if(it.kind==='hook')h+=`<div class="ds"><h5>What it runs</h5>${it.copies.map(c=>`<div class="cf"><b>${esc(c.event||'')}</b>${c.matcher&&c.matcher!=='*'?` · ${esc(c.matcher)}`:''} <span class="dim">· ${esc(c.where)}</span><div class="mono dim" style="margin-top:3px;overflow-wrap:anywhere">${esc(c.command||'')}</div>${c.file?`<div style="margin-top:4px"><span class="link" data-open="${esc(c.file)}">View the script</span></div>`:''}</div>`).join('')}</div>`;
+  if(it.kind==='mcp')h+=it.copies[0].connector
+    ?`<div class="ds" id="mcpOut"><h5>What it offers</h5><div class="dim" style="font-size:12px">A connector on your claude.ai account (${esc(it.copies[0].status)}). Claude reaches it through your account, so its tools can't be listed from here.</div></div>`
+    :`<div class="ds" id="mcpOut"><h5>What it offers</h5><div class="dim" style="font-size:12px;margin-bottom:6px">Listing its tools starts the server, or connects to it. A repo's .mcp.json server is listed only in a Starling project, once you've approved it in Claude Code.</div><button class="btn" type="button" data-mcplist>List its tools</button></div>`;
+  // Actions.
+  const c0=it.copies.find(x=>x.scope!=='plugin'&&x.scope!=='built-in'&&x.file)||it.copies[0];const acts=[];
+  if(editable&&c0.scope!=='plugin'&&c0.scope!=='built-in'&&c0.file)acts.push('<button class="btn pri" type="button" id="fmSave" disabled>Save frontmatter</button>');
+  const shownInline=!!inlineFile||(it.kind==='md'&&!it.broken&&!many);
+  if(c0.file&&!c0.broken&&!String(c0.file).includes('→')&&it.kind!=='mem'&&it.kind!=='mcp')acts.push(...(shownInline?[]:[`<button class="btn" type="button" data-open="${esc(c0.file)}">View</button>`]),`<button class="btn ${shownInline?'':'ghost'}" type="button" data-edit="${esc(c0.file)}">Open in Starling Editor</button>`);
+  if(it.dup||it.diverge)acts.push(`<button class="btn ghost" type="button" data-ask="${esc(`${it.name} exists in ${it.copies.length} places: ${it.copies.map(c=>c.file).join(', ')}. Compare them, tell me which should win and why, and propose how to get down to one. Don't change anything yet.`)}">Ask an agent to reconcile</button>`);
+  if(it.broken)acts.push(`<button class="btn ghost" type="button" data-ask="${esc(`${it.copies.map(c=>c.where).join(' and ')} import @${it.name.slice(1)}, which doesn't resolve to a file. Find what it was meant to point at and propose a fix. Don't change anything yet.`)}">Ask an agent to fix the reference</button>`);
+  h+='</div>';
+  if(acts.length)h+=`<div class="dact">${acts.join('')}</div>`;
+  const askable=c0.file&&!c0.broken&&!String(c0.file).includes('→')&&c0.scope!=='built-in'&&it.kind!=='mcp'&&it.kind!=='plugin';
+  if(askable)h+='<div class="ask" id="libAsk"></div>';
+  root.innerHTML=h;
+  if(askable)renderAsk(q('#libAsk'),c0.kind==='skill'&&c0.file.endsWith('SKILL.md')?c0.file:c0.file,(it.kind==='command'?'/':'')+it.name);
+  if(inlineFile&&q('#pv'))call('read',{file:inlineFile}).then(r=>{const pv=q('#pv');if(pv&&root.__item===it){pv.style.fontSize='13px';pv.innerHTML=mdRender(r.text.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/,''),inlineFile)||'<span class="dim">The file has nothing beyond its frontmatter.</span>'}}).catch(e=>{const pv=q('#pv');if(pv)pv.textContent=e.message});
+  if(it.kind==='md'&&!it.broken&&!many&&q('#pv'))call('read',{file:it.copies[0].file}).then(r=>{const pv=q('#pv');if(pv){pv.style.fontSize='13px';pv.innerHTML=mdRender(r.text,it.copies[0].file)}}).catch(e=>{const pv=q('#pv');if(pv)pv.textContent=e.message});
+  const mcpShow=()=>{const c=it.copies[0];mcpLoad(it.name,{agent:c.agent,repo:c.scope==='repo'?c.where:undefined}).then(r=>{const o=q('#mcpOut');if(!o||root.__item!==it)return;
+    o.innerHTML=r.ok?`<h5>What it offers<span style="flex:1"></span><span style="text-transform:none;letter-spacing:0;font-weight:400">${r.tools.length} tools · ≈${fk(r.tokens)} tokens of schemas</span></h5><div class="dim" style="font-size:11px;margin-bottom:4px">${esc(r.transport)} · ${esc(r.command)} · from ${esc(r.from)}</div>${r.tools.map(t=>`<div class="tool"><b>${esc(t.name)}</b> <span class="tok">≈${fk(t.tokens)}</span><div>${esc((t.description||'').slice(0,260))}${(t.description||'').length>260?'…':''}</div></div>`).join('')}${r.prompts.length?`<h5 style="margin-top:10px">Prompts · ${r.prompts.length}</h5>${r.prompts.map(x=>`<div class="tool"><b>${esc(x.name)}</b><div>${esc(x.description)}</div></div>`).join('')}`:''}`
+      :`<h5>What it offers</h5><div class="callout"><span>⚠</span><span>Couldn't list its tools: ${esc(r.error)}.${r.code==='auth'?' Sign in to it from the agent first.':''}</span></div><div class="dim mono" style="font-size:11px;margin-top:6px">${esc(r.command||'')}</div>`})};
+  if(it.kind==='mcp'&&!it.copies[0].connector){const c=it.copies[0];if(mcpDone[mcpKey(it.name,{agent:c.agent,repo:c.scope==='repo'?c.where:undefined})])mcpShow();else{const b=q('[data-mcplist]');if(b)b.onclick=e=>{e.stopPropagation();b.disabled=true;b.textContent='Asking the server…';mcpShow()}}}
+  if(editable&&q('#fmSave')){
+    const btn=q('#fmSave'),n0=c0.name,d0=c0.description;
+    const dirty=()=>{btn.disabled=q('#fmName').value===n0&&q('#fmDesc').value===d0;q('#fmHint').firstChild.textContent=`≈${tokOf(q('#fmDesc').value.length)} tokens`};
+    q('#fmName').oninput=dirty;q('#fmDesc').oninput=dirty;
+    btn.onclick=async()=>{btn.disabled=true;const fields={};if(q('#fmName').value!==n0)fields.name=q('#fmName').value;if(q('#fmDesc').value!==d0)fields.description=q('#fmDesc').value;
+      try{const r=await call('setFrontmatter',{file:c0.file,fields});toast(r.label+'. Backup kept.',false,true);await load()}catch(e){toast(e.message||e.code,true);btn.disabled=false}};
+  }
+  if(cmp&&cmp.key===it.key&&cmp.a!=null&&cmp.b!=null)compare(it.copies[cmp.a],it.copies[cmp.b],root);
+}
+async function compare(a,b,root){
+  const out=(root||$('#det')).querySelector('#cmpOut');if(!out||!a||!b)return;
+  out.innerHTML='<div class="ds"><h5>Differences</h5><div class="dim">Comparing…</div></div>';
+  try{const d=await call('diff',{a:a.file,b:b.file});
+    out.innerHTML=`<div class="ds"><h5>Differences<span style="flex:1"></span><span style="text-transform:none;letter-spacing:0;font-weight:400"><span style="color:var(--ce-err)">−${d.removed}</span> ${esc(a.where)} · <span style="color:var(--ce-ok)">+${d.added}</span> ${esc(b.where)}</span></h5><div class="diff">${d.lines.map(([o,t])=>`<div class="${o==='+'?'a':o==='-'?'r':o==='…'?'s':''}">${o==='…'?'  ⋯ '+esc(t):esc(o+' '+t)}</div>`).join('')}</div></div>`;
+  }catch(e){out.innerHTML=`<div class="ds dim">${esc(e.message)}</div>`}
+}
+$('#fac').addEventListener('click',e=>{const f=e.target.closest('.fi');if(!f)return;const L=st.lib;
+  if(f.dataset.kind){L.kind=f.dataset.kind;L.flag=null}
+  if(f.dataset.scope)L.scope=L.scope===f.dataset.scope?null:f.dataset.scope;
+  if(f.dataset.flag){L.flag=L.flag===f.dataset.flag?null:f.dataset.flag;if(L.flag==='broken'||L.flag==='diverge'||L.flag==='heavy')L.kind='md'}
+  L.sel=null;cmp=null;save();renderLib()});
+const phone=matchMedia('(max-width:640px)');
+$('#lst').addEventListener('click',e=>{const l=e.target.closest('[data-sel]');if(!l)return;st.lib.sel=l.dataset.sel;cmp=null;save();renderLib();
+  // On a phone there's no room for the detail pane beside the list: open the item in the shelf.
+  if(phone.matches)openReader('item:'+l.dataset.sel)});
+$('#q').addEventListener('input',e=>{st.lib.q=e.target.value.trim();renderLib()});
+function onCompareToggle(e){const c=e.target.closest('[data-cmp]');if(!c)return;const root=e.currentTarget.querySelector('.det')||e.currentTarget,it=root.__item;if(!it)return;const i=+c.dataset.cmp;
+  if(!cmp||cmp.key!==it.key)cmp={key:it.key,a:null,b:null};
+  if(c.checked){if(cmp.a==null)cmp.a=i;else if(cmp.b==null)cmp.b=i;else{cmp.a=cmp.b;cmp.b=i}}else{if(cmp.a===i)cmp.a=null;if(cmp.b===i)cmp.b=null}
+  renderDet(it,root)}
+$('#det').addEventListener('change',onCompareToggle);
+$('#readerBody').addEventListener('change',onCompareToggle);
+
+/* ── bar ── */
+$('#rescan').onclick=()=>load(true);
+$('#rootsBtn').onclick=()=>{const p=$('#pop');p.hidden=!p.hidden;$('#rootsTa').value=roots().join('\n')};
+$('#popCancel').onclick=()=>$('#pop').hidden=true;
+$('#popSave').onclick=()=>{const r=$('#rootsTa').value.split('\n').map(s=>s.trim()).filter(Boolean);slate.writeState('roots',r);$('#pop').hidden=true;setTimeout(load,50)};
+if(slate.backend?.on)slate.backend.on('changed',()=>{});
+addEventListener('slate:visibility',e=>{if(e.detail.visible&&S&&Date.now()-S.scannedAt>5*60e3)load()});
+
+load();
+})();
+</script>
+</body></html>

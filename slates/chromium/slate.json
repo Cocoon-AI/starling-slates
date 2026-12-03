@@ -1,0 +1,12 @@
+{
+  "id": "starling.chromium",
+  "version": "1.0.1",
+  "apiVersion": 1,
+  "name": "Chromium",
+  "description": "A Chromium browser: your Chrome, headless, on a profile of its own",
+  "icon": "ph:globe",
+  "context": "app",
+  "keepAlive": true,
+  "files": ["backend.mjs"],
+  "backend": { "entry": "backend.mjs", "runtime": "node" }
+}

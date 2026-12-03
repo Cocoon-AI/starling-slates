@@ -1,0 +1,2117 @@
+<title>Diagram</title>
+<style>
+  html, body { height: 100%; }
+  body { margin: 0; overflow: hidden; }
+  #wrap { position: absolute; inset: 0; display: flex; flex-direction: column; }
+  #stage { position: relative; flex: 1; min-height: 0; overflow: hidden; background: var(--bg-window); }
+  #cv { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
+  #cv[data-tool="select"] { cursor: default; }
+
+  .float { position: absolute; z-index: 2; display: flex; gap: 2px; padding: 4px;
+    background: var(--bg-raised); border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-panel); box-shadow: 0 6px 20px rgba(0,0,0,.28); }
+  #rail { left: 10px; top: 10px; flex-direction: column; }
+  #ops { right: 10px; top: 10px; align-items: center; }
+  #inspector { display: none; align-items: center; gap: 4px; }
+  #picker { display: none; flex-direction: column; gap: 6px; padding: 8px; width: 186px; }
+  #menu { display: none; flex-direction: column; gap: 1px; padding: 4px; max-height: 260px; overflow: auto; }
+  #menu button { height: 24px; padding: 0 12px 0 8px; text-align: left; background: transparent;
+    border: 0; border-radius: var(--radius-sm); color: var(--text-primary); font: inherit;
+    font-size: 12px; cursor: pointer; }
+  #menu button:hover { background: color-mix(in srgb, var(--film, var(--text-primary)) 10%, transparent); }
+  #menu button[aria-pressed="true"] { color: var(--accent-default); }
+
+  .ib { width: 30px; height: 30px; display: grid; place-items: center; padding: 0;
+    background: transparent; border: 0; border-radius: var(--radius-sm);
+    color: var(--text-secondary); cursor: pointer; }
+  .ib:hover { background: color-mix(in srgb, var(--film, var(--text-primary)) 10%, transparent); color: var(--text-primary); }
+  .ib[aria-pressed="true"] { background: var(--accent-default); color: var(--on-fill); }
+  .ib svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.6;
+    stroke-linecap: round; stroke-linejoin: round; }
+  /* The app's TooltipHost intercepts `title=` everywhere EXCEPT in here: this
+     frame is sandboxed and opaque-origin, so a `title` would render as the
+     OS tooltip. This is the frame's own. */
+  .ib { position: relative; }
+  .ib[data-tip]:hover::after { content: attr(data-tip); position: absolute;
+    left: 50%; top: calc(100% + 7px); transform: translateX(-50%);
+    background: var(--bg-window); color: var(--text-primary);
+    border: 1px solid var(--border-subtle); border-radius: var(--radius-sm);
+    padding: 3px 7px; font-size: 11px; line-height: 1.3; white-space: nowrap;
+    pointer-events: none; z-index: 10; box-shadow: 0 4px 12px rgba(0,0,0,.3); }
+  #rail .ib[data-tip]:hover::after { left: calc(100% + 9px); top: 50%; transform: translateY(-50%); }
+  .rule { width: 1px; align-self: stretch; background: var(--border-subtle); margin: 0 3px; }
+  #rail .rule { width: 100%; height: 1px; align-self: auto; margin: 3px 0; }
+
+  .chipbtn { height: 26px; display: flex; align-items: center; gap: 5px; padding: 0 7px;
+    background: transparent; border: 1px solid var(--border-subtle); border-radius: var(--radius-chip);
+    color: var(--text-primary); font: inherit; font-size: 12px; cursor: pointer; }
+  .chipbtn:hover { border-color: var(--border-strong); }
+  .dot { width: 13px; height: 13px; border-radius: 4px; border: 1px solid var(--border-strong); }
+  .dot[data-none="true"] { background: repeating-linear-gradient(45deg,
+    var(--bg-input) 0 3px, var(--border-strong) 3px 4px); }
+  select.chipbtn, input.num { background: var(--bg-input); color: var(--text-primary); }
+  input.num { width: 46px; height: 26px; padding: 0 6px; font: inherit; font-size: 12px;
+    border: 1px solid var(--border-subtle); border-radius: var(--radius-chip); }
+  /* One bordered cluster per THING being styled, so a bare number is always
+     next to the control it belongs to — two loose spinners in a row is the
+     confusion this exists to remove. */
+  .grp { display: flex; align-items: stretch; height: 26px;
+    border: 1px solid var(--border-subtle); border-radius: var(--radius-chip); overflow: hidden; }
+  .grp > * { border: 0; border-radius: 0; height: 100%; background: transparent; }
+  .grp > * + * { border-left: 1px solid var(--border-subtle); }
+  .grp .num { width: 42px; }
+  .unit { display: grid; place-items: center; padding: 0 5px; font-size: 11px; color: var(--text-muted); }
+
+  #sv { width: 170px; height: 104px; border-radius: var(--radius-sm); cursor: crosshair; display: block; }
+  #hue { width: 170px; height: 12px; border-radius: 6px; cursor: crosshair; display: block; }
+  #swatches { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+  .sw { width: 100%; aspect-ratio: 1; border-radius: 5px; border: 1px solid var(--border-strong);
+    padding: 0; cursor: pointer; }
+  .sw[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--bg-raised), 0 0 0 3.5px var(--text-strong); }
+  #systemColor { width: 32px; height: 26px; padding: 0; border: 0; cursor: pointer; }
+  #hex { width: 100%; box-sizing: border-box; height: 24px; padding: 0 6px; font: 12px var(--font-mono);
+    background: var(--bg-input); color: var(--text-primary);
+    border: 1px solid var(--border-subtle); border-radius: var(--radius-chip); }
+
+  /* Status lives IN the drawing, just above the bar, where the eye already
+     is after pressing a bar button — not in a corner of the toolbar. */
+  #hint { left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 5; display: none;
+    align-items: center; gap: 10px; padding: 5px 6px 5px 12px; min-height: 26px;
+    max-width: calc(100% - 24px); font-size: 12px; color: var(--text-primary); white-space: nowrap; }
+  #hint > span { overflow: hidden; text-overflow: ellipsis; }
+  #hint:not(:has(button)) { padding-right: 12px; }
+  #hint b { color: var(--accent-default); font-weight: 600; }
+  #hint kbd { font: 11px var(--font-mono); padding: 1px 5px; border-radius: 4px;
+    border: 1px solid var(--border-strong); color: var(--text-secondary); }
+  /* Clip mode is modal and looks it: an accent ring round the canvas, every
+     tool and bar control put away, and one instruction with its way out. */
+  #wrap[data-clip="true"] #hint { border-color: var(--accent-default); }
+  #wrap[data-clip="true"] #stage::after { content: ""; position: absolute; inset: 0; z-index: 3;
+    pointer-events: none; box-shadow: inset 0 0 0 2px var(--accent-default); }
+  #wrap[data-clip="true"] :is(#rail, #ops, #inspector, #picker, #menu, #editor) { display: none !important; }
+  #wrap[data-clip="true"] #bar > :not(#clip) { opacity: .35; pointer-events: none; }
+  #bar { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px;
+    border-top: 1px solid var(--border-subtle); background: var(--bg-surface); }
+  /* The clips sit INSIDE the prompt box: they are part of what Send says. */
+  #ask { flex: 1; min-width: 100px; display: flex; align-items: center; gap: 4px;
+    padding: 2px 3px; background: var(--bg-input);
+    border: 1px solid var(--border-subtle); border-radius: var(--radius-input); }
+  #ask:focus-within { border-color: var(--border-strong); }
+  #note { flex: 1; min-width: 60px; background: transparent; color: var(--text-primary);
+    border: 0; outline: none; padding: 3px 6px; font: inherit; }
+  #attach { display: none; gap: 5px; align-items: center; }
+  .att { position: relative; display: block; }
+  .att img { display: block; height: 24px; max-width: 64px; object-fit: cover;
+    border: 1px solid var(--border-strong); border-radius: var(--radius-sm); }
+  .att .x { position: absolute; top: -6px; right: -6px; width: 15px; height: 15px; padding: 0;
+    display: none; place-items: center; font: 11px/1 var(--font-ui); cursor: pointer;
+    background: var(--bg-raised); color: var(--text-primary);
+    border: 1px solid var(--border-strong); border-radius: 50%; }
+  .att:hover .x { display: grid; }
+  .att[data-tip]:hover::after { content: attr(data-tip); position: absolute; left: 0;
+    bottom: calc(100% + 8px); background: var(--bg-window); color: var(--text-primary);
+    border: 1px solid var(--border-subtle); border-radius: var(--radius-sm);
+    padding: 3px 7px; font-size: 11px; line-height: 1.3; white-space: nowrap;
+    pointer-events: none; z-index: 10; box-shadow: 0 4px 12px rgba(0,0,0,.3); }
+  #wrap[data-clip="true"] #cv { cursor: crosshair !important; }
+  /* Editing happens IN the drawing: the box is transparent and sits exactly
+     where the text renders, in the item's own face, size and colour, while
+     the canvas stops drawing that one item's text. No dialog. */
+  #editor { position: absolute; z-index: 4; display: none; background: transparent;
+    border: 0; padding: 0; margin: 0; outline: none; overflow: hidden;
+    white-space: pre-wrap; word-break: break-word; }
+</style>
+
+<div id="wrap">
+  <div id="stage">
+    <div id="rail" class="float"></div>
+    <div id="ops" class="float"></div>
+    <div id="inspector" class="float"></div>
+    <div id="picker" class="float"></div>
+    <div id="menu" class="float"></div>
+    <div id="hint" class="float" role="status"></div>
+    <canvas id="cv" data-tool="select"></canvas>
+    <div id="editor" contenteditable="plaintext-only" spellcheck="false"></div>
+  </div>
+  <div id="bar">
+    <button class="cf-btn cf-soft" id="link">Connect to agent&hellip;</button>
+    <span id="link-state" class="cf-muted"></span>
+    <div id="ask"><span id="attach"></span><input id="note" placeholder="Ask about the diagram" /></div>
+    <button class="cf-btn cf-soft" id="clip" aria-pressed="false">Clip</button>
+    <button class="cf-btn" data-status="success" id="send">Send</button>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  // ------------------------------------------------------------------ icons
+  var ICONS = {
+    lock: '<rect x="4" y="8" width="10" height="8" rx="2"/><path d="M6 8V5a3 3 0 0 1 6 0v3"/>',
+    unlock: '<rect x="4" y="8" width="10" height="8" rx="2"/><path d="M6 8V5a3 3 0 0 1 6 0"/>',
+    eyedropper: '<path d="m11 2 5 5-3 3-5-5zM9 6l-7 7v3h3l7-7"/>',
+    select: '<path d="M4 2l10 7-4.2 1.2L11 15l-2 .8-1.8-4L4 14z"/>',
+    rect: '<rect x="2.5" y="4" width="13" height="10" rx="1.5"/>',
+    ellipse: '<ellipse cx="9" cy="9" rx="6.5" ry="5"/>',
+    diamond: '<path d="M9 2.5 15.5 9 9 15.5 2.5 9z"/>',
+    note: '<path d="M3 3h12v8l-4 4H3z"/><path d="M15 11h-4v4"/>',
+    text: '<path d="M4 4h10M9 4v11M6.5 15h5"/>',
+    arrow: '<path d="M3 15 15 3"/><path d="M9.5 3H15v5.5"/>',
+    pen: '<path d="M3 15l1-3.5L11.5 4 14 6.5 6.5 14z"/><path d="M10 5.5 12.5 8"/>',
+    image: '<rect x="2.5" y="3.5" width="13" height="11" rx="1.5"/><circle cx="6.5" cy="7.5" r="1.2"/><path d="m3 12 3.5-3 3 2.5L12.5 8l2.5 2.5"/>',
+    fit: '<path d="M3 6.5V3h3.5M15 6.5V3h-3.5M3 11.5V15h3.5M15 11.5V15h-3.5"/>',
+    crop: '<path d="M5.5 1.5V12.5H16.5"/><path d="M1.5 5.5H12.5V16.5"/>',
+    undo: '<path d="M3.5 8.5h7a3.5 3.5 0 0 1 0 7H7"/><path d="M6 5.5 3 8.5l3 3"/>',
+    redo: '<path d="M14.5 8.5h-7a3.5 3.5 0 0 0 0 7H11"/><path d="m12 5.5 3 3-3 3"/>',
+    trash: '<path d="M3.5 5h11M7 5V3.5h4V5M5 5l.8 10h6.4L13 5"/>',
+    front: '<rect x="3.5" y="7.5" width="11" height="8" rx="1.5"/><path d="M9 5.5V1.5M6.5 4 9 1.5l2.5 2.5"/>',
+    back: '<rect x="3.5" y="2.5" width="11" height="8" rx="1.5"/><path d="M9 12.5v4M6.5 14 9 16.5l2.5-2.5"/>',
+    duplicate: '<rect x="2.5" y="2.5" width="10" height="10" rx="1.5"/><path d="M5.5 15.5h8a2 2 0 0 0 2-2v-8"/>',
+    caret: '<path d="M5 7 9 11l4-4"/>',
+    headA: '<path d="M16 9H3"/><path d="M7 5 3 9l4 4"/>',
+    headB: '<path d="M2 9h13"/><path d="m11 5 4 4-4 4"/>'
+  };
+  function icon(n) { return '<svg viewBox="0 0 18 18">' + ICONS[n] + "</svg>"; }
+  function ibtn(name, tip, attrs) {
+    return '<button class="ib" data-tip="' + tip + '" aria-label="' + tip + '" ' +
+      (attrs || "") + ">" + icon(name) + "</button>";
+  }
+
+  // ------------------------------------------------------- palette and type
+  var TOKEN = {
+    accent: "--accent-default", error: "--status-error", warn: "--status-warn",
+    success: "--status-success", info: "--status-info", strong: "--text-strong",
+    muted: "--text-secondary", onfill: "--on-fill", surface: "--bg-surface"
+  };
+  var SIZE_STEPS = [10, 12, 14, 16, 18, 20, 24, 28, 32, 40, 48, 64, 80, 96];
+  var SWATCH_KEYS = ["accent", "error", "warn", "success", "info", "strong", "muted"];
+  function token(n) { return getComputedStyle(document.documentElement).getPropertyValue(n).trim(); }
+  // A colour is a TOKEN reference or a literal. Token references re-tint with
+  // the app: pick "accent" and the drawing follows a palette switch, which a
+  // baked hex cannot do. A literal is the user overruling that on purpose.
+  function resolveColor(c) {
+    if (!c || c === "none") return null;
+    if (c.indexOf("token:") === 0) return token(TOKEN[c.slice(6)] || TOKEN.accent) || "#c8865a";
+    return c;
+  }
+  function swatchStyle(c) {
+    if (!c || c === "none") return { none: true, css: "transparent" };
+    return { none: false, css: resolveColor(c) };
+  }
+
+  // Only Inter and JetBrains Mono are inlined into the slate frame, so the
+  // rest of the app's vocabulary is offered ONLY when the machine actually
+  // has the face — otherwise the picker would list names that silently
+  // render as Georgia.
+  var APP_FACES = [
+    ["Source Serif 4", "serif"], ["Newsreader", "serif"], ["Literata", "serif"],
+    ["IBM Plex Serif", "serif"], ["Monaspace Xenon", "monospace"], ["Commit Mono", "monospace"],
+    ["Geist Mono", "monospace"], ["Inconsolata", "monospace"], ["Source Code Pro", "monospace"],
+    ["IBM Plex Mono", "monospace"], ["Roboto Mono", "monospace"], ["Victor Mono", "monospace"],
+    ["Iosevka", "monospace"], ["Intel One Mono", "monospace"]
+  ];
+  var FONTS = [];
+  function hasFont(name) {
+    var probe = document.createElement("canvas").getContext("2d");
+    var s = "mmmmmmmmmmlliWWWW0O";
+    probe.font = "72px monospace";
+    var base = probe.measureText(s).width;
+    probe.font = '72px "' + name + '", monospace';
+    return probe.measureText(s).width !== base;
+  }
+  function buildFonts() {
+    var prefs = slate.readPreferences() || {};
+    var f = prefs.fonts || {};
+    // The user's own CODE face leads and is the default: this is a tool for
+    // marking up screenshots of an IDE, where a label reads as part of the
+    // thing it labels. `fonts.editor.family` is what Settings' code-font
+    // picker resolved to; the app mono stack is the fallback.
+    var code = (f.editor && f.editor.family) || f.mono || '"JetBrains Mono", ui-monospace, monospace';
+    var read = (f.session && f.session.family) || f.ui || "Inter, system-ui, sans-serif";
+    var ui = f.ui || "Inter, system-ui, sans-serif";
+    // The three aliases say what they actually resolve to — "Code" alone is
+    // not a font, and which face it means is a setting away.
+    FONTS = [
+      { key: "code", label: "Code (" + faceName(code) + ")", stack: code, group: "yours" },
+      { key: "read", label: "Reading (" + faceName(read) + ")", stack: read, group: "yours" },
+      { key: "ui", label: "UI (" + faceName(ui) + ")", stack: ui, group: "yours" }
+    ];
+    APP_FACES.forEach(function (pair) {
+      if (!hasFont(pair[0])) return;
+      FONTS.push({ key: pair[0], label: pair[0], stack: '"' + pair[0] + '", ' + pair[1], group: "faces" });
+    });
+    FONTS.push({ key: "serif", label: "Serif", stack: 'Georgia, "Times New Roman", serif', group: "faces" });
+    FONTS.push({ key: "sans", label: "Sans", stack: "system-ui, sans-serif", group: "faces" });
+  }
+  /** The first family in a CSS stack, unquoted — what the alias will
+   *  actually render in, as far as the stack promises. */
+  function faceName(stack) {
+    var first = String(stack).split(",")[0].trim().replace(/^["']|["']$/g, "");
+    return first || "default";
+  }
+  function fontStack(key) {
+    for (var i = 0; i < FONTS.length; i++) if (FONTS[i].key === key) return FONTS[i].stack;
+    return FONTS.length ? FONTS[0].stack : "system-ui, sans-serif";
+  }
+
+  // ------------------------------------------------------------------ model
+  // ONE renderer: the screen draw and the exported PNG are the same code at a
+  // different transform, so what is sent is exactly what was drawn. The
+  // canvas has no edge: what is sent is either a box you clip or the bounds
+  // of everything on it.
+  var doc = { items: [], next: 1 };
+  var view = { scale: 1, tx: 0, ty: 0 };
+  var tool = "select", sel = null, ghost = null, images = {}, cropping = null;
+  var clipMode = false, attachments = [];
+  var style = { stroke: "token:accent", fill: "none", ink: "token:strong", strokeW: 2, font: "code", size: 16 };
+  // Each shape kind remembers its own look: give a diamond an 8 px border
+  // and the next diamond has one too, while boxes keep theirs. Lines, pen
+  // and text, and every shape's typeface, follow `style` above instead.
+  var SHAPE_FIELDS = ["stroke", "strokeW", "fill", "ink"];
+  var SHAPE_DEFAULTS = {
+    rect: { stroke: "#000000", strokeW: 4, fill: "token:accent", ink: "token:onfill" },
+    ellipse: { stroke: "#000000", strokeW: 4, fill: "token:accent", ink: "token:onfill" },
+    diamond: { stroke: "#000000", strokeW: 4, fill: "token:accent", ink: "token:onfill" },
+    note: { stroke: "none", strokeW: 0, fill: "token:warn", ink: "token:onfill" }
+  };
+  var shapeStyle = {};
+  function lookOf(kind) {
+    var d = SHAPE_DEFAULTS[kind], mine = shapeStyle[kind] || {}, out = {};
+    SHAPE_FIELDS.forEach(function (f) { out[f] = mine[f] !== undefined ? mine[f] : d[f]; });
+    return out;
+  }
+  /** Remember a field on the kind it was set on, or on `style` for the
+   *  kinds that share one. */
+  function remember(it, key, value) {
+    if (SHAPE_DEFAULTS[it.kind] && SHAPE_FIELDS.indexOf(key) >= 0) {
+      (shapeStyle[it.kind] = shapeStyle[it.kind] || {})[key] = value;
+      slate.writeState("shapeStyle", shapeStyle);
+      return;
+    }
+    // A line of width 0 stays on the one line it was set on: carried over,
+    // every arrow after it would draw invisible.
+    if (key !== "strokeW" || value > 0) style[key] = value;
+  }
+  var undoStack = [], redoStack = [], pendingPath = null;
+
+  var TOOLS = [
+    ["select", "select", "Select  ·  V  ·  Hold Alt to bypass snapping"], ["rect", "rect", "Box  ·  R"], ["ellipse", "ellipse", "Ellipse  ·  O"],
+    ["diamond", "diamond", "Diamond  ·  D"], ["note", "note", "Sticky note  ·  N"], ["text", "text", "Text  ·  T"],
+    ["arrow", "arrow", "Arrow  ·  A"], ["pen", "pen", "Pen  ·  P"]
+  ];
+
+  var cv = document.getElementById("cv");
+  var ctx = cv.getContext("2d");
+  var stage = document.getElementById("stage");
+  var editor = document.getElementById("editor");
+
+  function byId(id) {
+    for (var i = 0; i < doc.items.length; i++) if (doc.items[i].id === id) return doc.items[i];
+    return null;
+  }
+  function selected() { return sel == null ? null : byId(sel); }
+  function norm(x1, y1, x2, y2) {
+    return { x: Math.min(x1, x2), y: Math.min(y1, y2), w: Math.abs(x2 - x1), h: Math.abs(y2 - y1) };
+  }
+  function inkBox(it) {
+    var xs = it.pts.map(function (p) { return p.x; }), ys = it.pts.map(function (p) { return p.y; });
+    var x = Math.min.apply(null, xs), y = Math.min.apply(null, ys);
+    return { x: x, y: y, w: Math.max.apply(null, xs) - x, h: Math.max.apply(null, ys) - y };
+  }
+  function box(it) {
+    if (it.kind === "arrow") { var p = arrowPoints(it); return norm(p[0].x, p[0].y, p[1].x, p[1].y); }
+    if (it.kind === "ink") return inkBox(it);
+    return { x: it.x, y: it.y, w: it.w, h: it.h };
+  }
+  function centre(b) { return { x: b.x + b.w / 2, y: b.y + b.h / 2 }; }
+  // Where a line leaves a shape, following the shape's OUTLINE rather than
+  // its bounding box: an ellipse or a diamond clipped to the box lands the
+  // arrow in empty space at the corner.
+  function edgePoint(it, toward) {
+    var b = box(it), c = centre(b), dx = toward.x - c.x, dy = toward.y - c.y;
+    if (dx === 0 && dy === 0) return c;
+    var rx = b.w / 2 || 1, ry = b.h / 2 || 1, t;
+    if (it.kind === "ellipse") t = 1 / Math.sqrt((dx / rx) * (dx / rx) + (dy / ry) * (dy / ry));
+    else if (it.kind === "diamond") t = 1 / (Math.abs(dx) / rx + Math.abs(dy) / ry);
+    else {
+      t = Math.min(dx === 0 ? Infinity : rx / Math.abs(dx), dy === 0 ? Infinity : ry / Math.abs(dy));
+    }
+    return { x: c.x + dx * t, y: c.y + dy * t };
+  }
+  // A side's midpoint is on the outline of every kind here — the extremes of
+  // a rectangle, an ellipse and a diamond coincide.
+  function sidePoint(b, side) {
+    if (side === "n") return { x: b.x + b.w / 2, y: b.y };
+    if (side === "s") return { x: b.x + b.w / 2, y: b.y + b.h };
+    if (side === "w") return { x: b.x, y: b.y + b.h / 2 };
+    return { x: b.x + b.w, y: b.y + b.h / 2 };
+  }
+  function endItem(end) { return end.item ? byId(end.item) : null; }
+  function rawAnchor(end) {
+    var t = endItem(end);
+    if (!t) return { x: end.x, y: end.y };
+    return end.side ? sidePoint(box(t), end.side) : centre(box(t));
+  }
+  function arrowPoints(it) {
+    var ta = endItem(it.a), tb = endItem(it.b);
+    var ra = rawAnchor(it.a), rb = rawAnchor(it.b);
+    return [
+      ta && !it.a.side ? edgePoint(ta, rb) : ra,
+      tb && !it.b.side ? edgePoint(tb, ra) : rb
+    ];
+  }
+
+  /** Where the selection outline sits, in document units, at this zoom. */
+  var SELECT_PAD = 5, PORT_GAP = 13;
+  function selectPad() { return SELECT_PAD / view.scale; }
+
+  /** The four connection ports, FLOATING clear of the shape (Miro's shape):
+   *  the dot you grab is outside the selection outline, so it never fights
+   *  the corner handles or the shape's own edge. Where the line ATTACHES is
+   *  a different point — `sidePoint`, on the outline itself. */
+  function ports(it) {
+    if (!it || it.kind === "arrow" || it.kind === "ink" || it.kind === "text") return [];
+    var b = box(it), g = (SELECT_PAD + PORT_GAP) / view.scale;
+    return [
+      { side: "n", x: b.x + b.w / 2, y: b.y - g, id: it.id },
+      { side: "e", x: b.x + b.w + g, y: b.y + b.h / 2, id: it.id },
+      { side: "s", x: b.x + b.w / 2, y: b.y + b.h + g, id: it.id },
+      { side: "w", x: b.x - g, y: b.y + b.h / 2, id: it.id }
+    ];
+  }
+
+  // ---------------------------------------------------------------- history
+  // The stack holds the state BEFORE each edit. Pushing the state after one
+  // is the off-by-one that made undo a no-op — it restored the very state it
+  // had just saved, which is why a Clear could not be taken back.
+  function snapshot() { return JSON.stringify(doc); }
+  var before = snapshot();
+  function commit() {
+    // Any edit invalidates a PNG saved for a send that did not land, or the
+    // retry would ship the drawing as it was before the fix.
+    pendingPath = null;
+    undoStack.push(before);
+    before = snapshot();
+    if (undoStack.length > 60) undoStack.shift();
+    redoStack.length = 0;
+    save(); draw(); drawInspector();
+  }
+  function restore(json) {
+    doc = JSON.parse(json);
+    before = json;
+    sel = null;
+    // The items are new objects; anything holding one of the old ones — the
+    // crop session holds the image it is cropping — is now pointing at a
+    // shape that is no longer in the document.
+    cropping = null; cv.style.cursor = "";
+    // Images restored by an undo need their bitmaps back; the cache is keyed
+    // by name, so this is a no-op for anything still held.
+    loadImages();
+    save(); draw(); drawInspector();
+  }
+  function undo() { if (undoStack.length) { redoStack.push(snapshot()); restore(undoStack.pop()); } }
+  function redo() { if (redoStack.length) { undoStack.push(snapshot()); restore(redoStack.pop()); } }
+  var saveTimer = null;
+  function save() {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(function () { slate.writeState("doc", doc); }, 400);
+  }
+
+  // ---------------------------------------------------------------- drawing
+  function drawGrid(c, scale, tx, ty, w, h) {
+    var step = 26 * scale;
+    while (step < 14) step *= 2;
+    c.save(); c.setTransform(1, 0, 0, 1, 0, 0);
+    c.fillStyle = token("--text-secondary") || "#888"; c.globalAlpha = 0.5;
+    var dot = Math.max(1, Math.round(window.devicePixelRatio || 1));
+    for (var x = tx % step; x < w; x += step) {
+      for (var y = ty % step; y < h; y += step) c.fillRect(x, y, dot, dot);
+    }
+    c.restore();
+  }
+
+  function paint(c, scale, tx, ty, chrome, px) {
+    if (chrome) drawGrid(c, scale, tx, ty, px.w, px.h);
+    c.save();
+    c.setTransform(scale, 0, 0, scale, tx, ty);
+    for (var i = 0; i < doc.items.length; i++) drawItem(c, doc.items[i]);
+    if (chrome && ghost) { c.save(); c.globalAlpha = 0.5; drawItem(c, ghost); c.restore(); }
+    if (chrome && cropping) drawCropGhost(c);
+    c.restore();
+    if (!chrome) return;
+    // Clipping is modal too: the box being dragged is the only chrome, and
+    // everything outside it is dimmed — the veil IS the preview of the PNG.
+    if (clipMode) {
+      if (drag && drag.kind === "clip") {
+        var cr = clipRect(drag);
+        drawClipChrome(c, { x: cr.x * scale + tx, y: cr.y * scale + ty, w: cr.w * scale, h: cr.h * scale },
+          px, cr, window.devicePixelRatio || 1);
+      }
+      return;
+    }
+    // Cropping is modal: the resize rings and the ports would each be a lie
+    // about what a drag does here, so the crop window is the only chrome.
+    if (cropping) {
+      var cb = cropRect();
+      c.save(); c.setTransform(1, 0, 0, 1, 0, 0);
+      drawCropChrome(c, { x: cb.x * scale + tx, y: cb.y * scale + ty, w: cb.w * scale, h: cb.h * scale },
+        window.devicePixelRatio || 1);
+      c.restore();
+      return;
+    }
+    var it = selected();
+    c.save(); c.setTransform(scale, 0, 0, scale, tx, ty);
+    if (it) drawSelection(c, it, scale);
+    if (snapGuides.length) {
+      c.save(); c.strokeStyle = token("--accent-default") || "#c86";
+      c.lineWidth = 1 / view.scale; c.setLineDash([4 / view.scale, 4 / view.scale]);
+      snapGuides.forEach(function (g) {
+        c.beginPath();
+        if (g.axis === "x") {
+          c.moveTo(g.value, -view.ty / view.scale);
+          c.lineTo(g.value, (stage.clientHeight - view.ty) / view.scale);
+        } else {
+          c.moveTo(-view.tx / view.scale, g.value);
+          c.lineTo((stage.clientWidth - view.tx) / view.scale, g.value);
+        }
+        c.stroke();
+      });
+      c.restore();
+    }
+    // Ports on the selected shape and on whatever the cursor is over, so a
+    // connection can start without selecting first.
+    var shown = {};
+    [it, hover === null ? null : byId(hover)].forEach(function (t) {
+      if (!t || shown[t.id]) return;
+      shown[t.id] = true;
+      drawPorts(c, t, scale);
+    });
+    c.restore();
+  }
+  function clipRect(d) { return norm(d.ox, d.oy, d.x, d.y); }
+  function drawClipChrome(c, r, px, size, dpr) {
+    c.save(); c.setTransform(1, 0, 0, 1, 0, 0);
+    c.fillStyle = token("--bg-window") || "#000"; c.globalAlpha = 0.55;
+    c.beginPath(); c.rect(0, 0, px.w, px.h); c.rect(r.x, r.y, r.w, r.h); c.fill("evenodd");
+    c.globalAlpha = 1;
+    c.strokeStyle = token("--accent-default") || "#c86"; c.lineWidth = 1.5 * dpr;
+    c.setLineDash([5 * dpr, 4 * dpr]);
+    c.strokeRect(r.x, r.y, r.w, r.h);
+    c.setLineDash([]);
+    c.fillStyle = token("--text-primary") || "#ddd";
+    c.font = 11 * dpr + "px " + (token("--font-mono") || "monospace");
+    c.textBaseline = "bottom";
+    c.fillText(Math.round(size.w) + " × " + Math.round(size.h), r.x, r.y - 5 * dpr);
+    c.restore();
+  }
+
+  function draw() {
+    if (!visible) return;
+    var r = stage.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+    cv.width = Math.max(1, Math.round(r.width * dpr));
+    cv.height = Math.max(1, Math.round(r.height * dpr));
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    paint(ctx, view.scale * dpr, view.tx * dpr, view.ty * dpr, true, { w: cv.width, h: cv.height });
+  }
+  var frameReq = null;
+  // Hidden is not unmounted: a slate behind a sibling tab keeps its frame, so
+  // a redraw scheduled while nobody is looking is work done into the void —
+  // and a ResizeObserver that fires at zero size while hidden would resize
+  // the canvas to nothing. Everything here is derived from state, so there is
+  // nothing to catch up on: one draw when it comes back is enough.
+  var visible = true;
+  function schedule() {
+    if (!visible) return;
+    if (frameReq === null) frameReq = requestAnimationFrame(function () { frameReq = null; draw(); });
+  }
+
+  function fontFor(it) { return (it.size || 16) + "px " + fontStack(it.font || "code"); }
+  function drawItem(c, it) {
+    var stroke = resolveColor(it.stroke), fill = resolveColor(it.fill), ink = resolveColor(it.ink);
+    var width = it.strokeW == null ? 2 : it.strokeW;
+    var hasStroke = !!stroke && width > 0;
+    // Canvas ignores a zero lineWidth; omit the stroke explicitly.
+    c.lineWidth = width > 0 ? width : 1; c.strokeStyle = stroke || "transparent";
+    c.font = fontFor(it); c.textBaseline = "top"; c.globalAlpha = 1;
+    if (it.kind === "image") {
+      var el = images[it.name];
+      // `crop` is a source rectangle in the picture's own pixels; without one
+      // the whole picture is drawn. Same call either way, so the exported PNG
+      // gets the crop for free.
+      if (el && it.crop) c.drawImage(el, it.crop.x, it.crop.y, it.crop.w, it.crop.h, it.x, it.y, it.w, it.h);
+      else if (el) c.drawImage(el, it.x, it.y, it.w, it.h);
+      else { c.strokeStyle = token("--border-strong"); c.strokeRect(it.x, it.y, it.w, it.h); }
+      return;
+    }
+    if (it.kind === "rect" || it.kind === "note") {
+      path(c, it); if (fill) { c.fillStyle = fill; c.fill(); } if (hasStroke) strokeInside(c, width);
+      if (editing !== it) {
+        if (it.kind === "note") wrap(c, it.text || "", it.x + 9, it.y + 9, it.w - 18, lineH(it), ink);
+        else label(c, it, ink || stroke);
+      }
+      return;
+    }
+    if (it.kind === "ellipse" || it.kind === "diamond") {
+      path(c, it); if (fill) { c.fillStyle = fill; c.fill(); } if (hasStroke) strokeInside(c, width);
+      if (editing !== it) label(c, it, ink || stroke);
+      return;
+    }
+    if (it.kind === "text") {
+      // A text box is nothing BUT its text: "None" there would make it
+      // invisible, so it falls back to the strong ink.
+      if (editing !== it) wrap(c, it.text || "", it.x, it.y, it.w, lineH(it), ink || stroke || resolveColor("token:strong"));
+      return;
+    }
+    if (it.kind === "ink") {
+      c.beginPath();
+      for (var i = 0; i < it.pts.length; i++) {
+        if (i === 0) c.moveTo(it.pts[i].x, it.pts[i].y); else c.lineTo(it.pts[i].x, it.pts[i].y);
+      }
+      c.lineJoin = "round"; c.lineCap = "round"; if (hasStroke) c.stroke(); return;
+    }
+    if (it.kind === "arrow") {
+      var p = arrowPoints(it), a = p[0], b = p[1];
+      var ang = Math.atan2(b.y - a.y, b.x - a.x);
+      // Either end can wear a head, so the same tool is a line, an arrow or
+      // a double-headed one. Absent `headB` on an item written before this
+      // means the arrow it already was.
+      var hA = it.headA === true, hB = it.headB !== false;
+      // The shaft stops INSIDE a head, not at its tip: a thick butt end run
+      // all the way to the point pokes out past the narrowing triangle on
+      // both sides, which reads as a head that falls short of the line.
+      var len = Math.hypot(b.x - a.x, b.y - a.y), hl = headLen(width);
+      var cut = Math.min(hl * 0.7, len / 2), ux = len ? (b.x - a.x) / len : 0, uy = len ? (b.y - a.y) / len : 0;
+      var sa = hA ? { x: a.x + ux * cut, y: a.y + uy * cut } : a;
+      var sb = hB ? { x: b.x - ux * cut, y: b.y - uy * cut } : b;
+      c.lineCap = "butt";
+      c.beginPath(); c.moveTo(sa.x, sa.y); c.lineTo(sb.x, sb.y); if (hasStroke) c.stroke();
+      if (hasStroke && hB) head(c, b, ang, width, stroke);
+      if (hasStroke && hA) head(c, a, ang + Math.PI, width, stroke);
+      if (it.text && editing !== it) {
+        // The label rides the line, and is flipped when the line points
+        // leftwards so it is never read upside down.
+        var turn = (ang > Math.PI / 2 || ang < -Math.PI / 2) ? ang + Math.PI : ang;
+        c.save();
+        c.translate((a.x + b.x) / 2, (a.y + b.y) / 2);
+        c.rotate(turn);
+        c.fillStyle = ink || stroke;
+        c.textAlign = "center"; c.textBaseline = "bottom";
+        c.fillText(it.text, 0, -6 - (it.strokeW == null ? 2 : it.strokeW) / 2);
+        c.restore();
+      }
+    }
+  }
+  /** Tip to base, along the line. Grows with the line so a thick arrow
+   *  keeps a head clearly wider than its shaft. */
+  function headLen(w) { return 9 + w * 2.6; }
+  // Half-width is 0.46 of the length (~25° each side): at the shaft's cut
+  // point, 70% of the way in, the head is still wider than any shaft.
+  function head(c, at, ang, w, stroke) {
+    var l = headLen(w), hw = l * 0.46;
+    var bx = at.x - l * Math.cos(ang), by = at.y - l * Math.sin(ang);
+    var nx = -Math.sin(ang) * hw, ny = Math.cos(ang) * hw;
+    c.beginPath();
+    c.moveTo(at.x, at.y);
+    c.lineTo(bx + nx, by + ny);
+    c.lineTo(bx - nx, by - ny);
+    c.closePath(); c.fillStyle = stroke || "#888"; c.fill();
+  }
+  // A border sits wholly INSIDE the outline: clipped to the shape and drawn
+  // at twice the width, so the outer half falls away. The outline is then
+  // the shape's true edge, and a connector meets it flush at any width.
+  function strokeInside(c, width) {
+    c.save(); c.clip(); c.lineWidth = width * 2; c.stroke(); c.restore();
+  }
+  function lineH(it) { return (it.size || 16) * 1.35; }
+  function path(c, it) {
+    c.beginPath();
+    if (it.kind === "ellipse") { c.ellipse(it.x + it.w / 2, it.y + it.h / 2, it.w / 2, it.h / 2, 0, 0, Math.PI * 2); return; }
+    if (it.kind === "diamond") {
+      c.moveTo(it.x + it.w / 2, it.y); c.lineTo(it.x + it.w, it.y + it.h / 2);
+      c.lineTo(it.x + it.w / 2, it.y + it.h); c.lineTo(it.x, it.y + it.h / 2); c.closePath(); return;
+    }
+    var r = it.kind === "note" ? 3 : 6;
+    if (c.roundRect) c.roundRect(it.x, it.y, it.w, it.h, r); else c.rect(it.x, it.y, it.w, it.h);
+  }
+  function label(c, it, col) {
+    if (!it.text || !col) return;
+    var lh = lineH(it), lines = layout(c, it.text, it.w - 14);
+    var top = it.y + it.h / 2 - (lines.length * lh) / 2;
+    c.fillStyle = col;
+    for (var i = 0; i < lines.length; i++) {
+      c.fillText(lines[i], it.x + it.w / 2 - c.measureText(lines[i]).width / 2, top + i * lh);
+    }
+  }
+  function layout(c, text, width) {
+    var out = [], paras = String(text).split("\n");
+    for (var p = 0; p < paras.length; p++) {
+      var words = paras[p].split(" "), line = "";
+      for (var i = 0; i < words.length; i++) {
+        var next = line ? line + " " + words[i] : words[i];
+        if (c.measureText(next).width > width && line) { out.push(line); line = words[i]; }
+        else line = next;
+      }
+      out.push(line);
+    }
+    return out;
+  }
+  function wrap(c, text, x, y, width, lh, col) {
+    if (!col) return;
+    c.fillStyle = col;
+    var lines = layout(c, text, width);
+    for (var i = 0; i < lines.length; i++) c.fillText(lines[i], x, y + i * lh);
+  }
+
+  function drawSelection(c, it, scale) {
+    var dpr = window.devicePixelRatio || 1, k = scale / dpr;
+    c.save();
+    c.strokeStyle = token("--accent-default") || "#c86"; c.lineWidth = 1.5 / k;
+    // An arrow is TWO ENDPOINTS, not a box: a bounding rectangle around a
+    // diagonal line is both ugly and a lie about what you can grab.
+    if (it.kind !== "arrow" && it.kind !== "ink") {
+      var b = box(it), pad = selectPad();
+      c.lineWidth = 1 / k;
+      c.strokeRect(b.x - pad, b.y - pad, b.w + pad * 2, b.h + pad * 2);
+      c.lineWidth = 1.5 / k;
+    }
+    // Hollow rings at the corners and side midpoints: a handle you drag, not a point you pull
+    // a line from. The port dots below are the filled counterpart.
+    var hs = handles(it), s = 5 / k;
+    c.fillStyle = token("--bg-surface") || "#fff";
+    for (var i = 0; i < hs.length; i++) {
+      c.beginPath(); c.arc(hs[i].x, hs[i].y, s, 0, Math.PI * 2); c.fill(); c.stroke();
+    }
+    c.restore();
+  }
+  // Solid dots, against the hollow rings of the resize handles: filled means
+  // "pull a connection out of me", hollow means "drag me to resize".
+  function drawPorts(c, it, scale) {
+    var ps = ports(it);
+    if (!ps.length) return;
+    var k = scale / (window.devicePixelRatio || 1), r = 3.5 / k;
+    c.save();
+    c.fillStyle = token("--accent-default") || "#c86";
+    for (var i = 0; i < ps.length; i++) {
+      c.beginPath(); c.arc(ps[i].x, ps[i].y, r, 0, Math.PI * 2); c.fill();
+    }
+    c.restore();
+  }
+  function handles(it) {
+    if (it.locked) return [];
+    if (it.kind === "arrow") {
+      var p = arrowPoints(it);
+      return [{ x: p[0].x, y: p[0].y, end: "a" }, { x: p[1].x, y: p[1].y, end: "b" }];
+    }
+    if (it.kind === "ink") return [];
+    var b = box(it), p = selectPad();
+    return [
+      { x: b.x - p, y: b.y - p, cx: -1, cy: -1 }, { x: b.x + b.w + p, y: b.y - p, cx: 1, cy: -1 },
+      { x: b.x - p, y: b.y + b.h + p, cx: -1, cy: 1 }, { x: b.x + b.w + p, y: b.y + b.h + p, cx: 1, cy: 1 },
+      { x: b.x + b.w / 2, y: b.y - p, cx: 0, cy: -1 },
+      { x: b.x + b.w / 2, y: b.y + b.h + p, cx: 0, cy: 1 },
+      { x: b.x - p, y: b.y + b.h / 2, cx: -1, cy: 0 },
+      { x: b.x + b.w + p, y: b.y + b.h / 2, cx: 1, cy: 0 }
+    ];
+  }
+  // The whole selection edge is draggable, not just its midpoint handle.
+  function resizeAt(it, p) {
+    if (!it || it.locked) return null;
+    var hs = handles(it), tolerance = 6 / view.scale;
+    for (var i = 0; i < hs.length; i++) {
+      if (Math.hypot(p.x - hs[i].x, p.y - hs[i].y) <= tolerance) return hs[i];
+    }
+    if (it.kind === "arrow" || it.kind === "ink") return null;
+    var b = box(it), pad = selectPad();
+    if (p.x >= b.x - pad && p.x <= b.x + b.w + pad) {
+      if (Math.min(Math.abs(p.y - b.y + pad), Math.abs(p.y - b.y)) <= tolerance) return { cx: 0, cy: -1 };
+      if (Math.min(Math.abs(p.y - b.y - b.h - pad), Math.abs(p.y - b.y - b.h)) <= tolerance) return { cx: 0, cy: 1 };
+    }
+    if (p.y >= b.y - pad && p.y <= b.y + b.h + pad) {
+      if (Math.min(Math.abs(p.x - b.x + pad), Math.abs(p.x - b.x)) <= tolerance) return { cx: -1, cy: 0 };
+      if (Math.min(Math.abs(p.x - b.x - b.w - pad), Math.abs(p.x - b.x - b.w)) <= tolerance) return { cx: 1, cy: 0 };
+    }
+    return null;
+  }
+
+  var snapGuides = [];
+  function snapAxis(values, axis, it) {
+    var best = 6 / view.scale, delta = 0, guide = null;
+    var targets = doc.items.filter(function (t) {
+      return t !== it && t.kind !== "arrow" && t.kind !== "ink";
+    });
+    targets.forEach(function (t) {
+      var b = box(t), start = b[axis], size = axis === "x" ? b.w : b.h;
+      [start, start + size / 2, start + size].forEach(function (target) {
+        values.forEach(function (value) {
+          var diff = target - value;
+          if (Math.abs(diff) < best) { best = Math.abs(diff); delta = diff; guide = target; }
+        });
+      });
+    });
+    if (guide !== null) snapGuides.push({ axis: axis, value: guide });
+    return delta;
+  }
+  function resizeBox(d, p, bypass) {
+    var b = d.b, h = d.h, t = d.it;
+    var x1 = b.x, y1 = b.y, x2 = b.x + b.w, y2 = b.y + b.h;
+    var minW = 28, minH = 22;
+    var dx = p.x - d.ox, dy = p.y - d.oy;
+    if (h.cx < 0) x1 += dx; else if (h.cx > 0) x2 += dx;
+    if (h.cy < 0) y1 += dy; else if (h.cy > 0) y2 += dy;
+    if (!bypass) {
+      if (h.cx < 0) x1 += snapAxis([x1], "x", t); else if (h.cx > 0) x2 += snapAxis([x2], "x", t);
+      if (h.cy < 0) y1 += snapAxis([y1], "y", t); else if (h.cy > 0) y2 += snapAxis([y2], "y", t);
+    }
+    if (h.cx < 0) x1 = Math.min(x1, x2 - minW); else x2 = Math.max(x2, x1 + minW);
+    if (h.cy < 0) y1 = Math.min(y1, y2 - minH); else y2 = Math.max(y2, y1 + minH);
+    // Corners preserve an image's aspect ratio; side edges resize one axis.
+    // The CROP's ratio, not the picture's: a cropped image is the shape of
+    // its window, and the picture inside it must not re-stretch.
+    if (t.kind === "image" && t.natW && h.cx && h.cy) {
+      var sb = srcBox(t), ratio = sb.h / sb.w, w = Math.max(x2 - x1, minH / ratio), height = w * ratio;
+      if (h.cx < 0) x1 = x2 - w; else x2 = x1 + w;
+      if (h.cy < 0) y1 = y2 - height; else y2 = y1 + height;
+    }
+    t.x = Math.round(x1); t.y = Math.round(y1);
+    t.w = Math.round(x2 - x1); t.h = Math.round(y2 - y1);
+    // Clamping/aspect constraints can invalidate an alignment suggestion.
+    snapGuides = snapGuides.filter(function (g) {
+      return g.value === t[g.axis] || g.value === t[g.axis] + (g.axis === "x" ? t.w : t.h);
+    });
+  }
+
+  // ------------------------------------------------------------------- crop
+  // Double-click a picture, drag its edges in. A crop is a WINDOW onto the
+  // image and never a new image: `crop` is the source rectangle in the
+  // picture's own pixels, the item's box is where that rectangle lands, and
+  // the file on disk is untouched — so dragging an edge back out brings the
+  // picture back, days later, after a reload.
+  var MIN_CROP = 16;
+  function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+  function srcBox(it) { return it.crop || { x: 0, y: 0, w: it.natW || it.w, h: it.natH || it.h }; }
+  /** Where the WHOLE picture would sit, in document units, at the scale the
+   *  visible part is drawn at — the extent the crop window moves around in,
+   *  and what the dimmed ghost is painted over. */
+  function fullRect(it) {
+    var s = srcBox(it), kx = it.w / s.w, ky = it.h / s.h;
+    return { x: it.x - s.x * kx, y: it.y - s.y * ky,
+      w: (it.natW || s.w) * kx, h: (it.natH || s.h) * ky, kx: kx, ky: ky };
+  }
+  /** Write a crop window back onto the item. The box IS the window, and
+   *  `crop` is that same window in source pixels — derived from the ROUNDED
+   *  box, so the two halves of one rectangle cannot drift apart. */
+  function setCrop(it, full, r) {
+    var nw = it.natW || 1, nh = it.natH || 1;
+    it.x = Math.round(r.x); it.y = Math.round(r.y);
+    it.w = Math.max(1, Math.round(r.w)); it.h = Math.max(1, Math.round(r.h));
+    var cx = clamp((it.x - full.x) / full.kx, 0, nw), cy = clamp((it.y - full.y) / full.ky, 0, nh);
+    it.crop = { x: cx, y: cy, w: clamp(it.w / full.kx, 1, nw - cx), h: clamp(it.h / full.ky, 1, nh - cy) };
+  }
+  function cropRect() {
+    var it = cropping.it;
+    return { x: it.x, y: it.y, w: it.w, h: it.h };
+  }
+  /** Eight, not four: an edge pulled straight in is the whole gesture, and
+   *  only the corners can do two at once. */
+  function cropHandles(b) {
+    return [
+      { x: b.x, y: b.y, cx: -1, cy: -1, cur: "nwse-resize" },
+      { x: b.x + b.w / 2, y: b.y, cx: 0, cy: -1, cur: "ns-resize" },
+      { x: b.x + b.w, y: b.y, cx: 1, cy: -1, cur: "nesw-resize" },
+      { x: b.x + b.w, y: b.y + b.h / 2, cx: 1, cy: 0, cur: "ew-resize" },
+      { x: b.x + b.w, y: b.y + b.h, cx: 1, cy: 1, cur: "nwse-resize" },
+      { x: b.x + b.w / 2, y: b.y + b.h, cx: 0, cy: 1, cur: "ns-resize" },
+      { x: b.x, y: b.y + b.h, cx: -1, cy: 1, cur: "nesw-resize" },
+      { x: b.x, y: b.y + b.h / 2, cx: -1, cy: 0, cur: "ew-resize" }
+    ];
+  }
+  // Nearest wins rather than first: at a corner of a small window the corner
+  // and two edge midpoints are all within reach, and the corner is the one
+  // under the cursor.
+  function cropHandleAt(p) {
+    var hs = cropHandles(cropRect()), tol = 11 / view.scale, best = null, bd = Infinity;
+    for (var i = 0; i < hs.length; i++) {
+      var d = Math.hypot(p.x - hs[i].x, p.y - hs[i].y);
+      if (d < tol && d < bd) { bd = d; best = hs[i]; }
+    }
+    return best;
+  }
+  function cropState(it) { return JSON.stringify([it.x, it.y, it.w, it.h, it.crop || null]); }
+
+  function openCrop(it) {
+    if (!it || it.kind !== "image" || cropping) return;
+    closeEditor(); closePicker(); closeMenu();
+    // The whole session is ONE undo step: the drags do not commit, so
+    // `before` still holds the pre-crop document when the crop is finished.
+    cropping = { it: it, full: fullRect(it), start: cropState(it) };
+    sel = it.id;
+    setTool("select");
+    chip("drag the edges in  ·  Enter when done");
+    draw(); drawInspector();
+  }
+  /** Finish. `revert` puts the picture back exactly as it was — the escape
+   *  hatch, and the reason a drag never commits on its own. */
+  function closeCrop(revert) {
+    if (!cropping) return;
+    var was = cropping, it = was.it;
+    cropping = null;
+    cv.style.cursor = "";
+    if (revert) {
+      var s = JSON.parse(was.start);
+      it.x = s[0]; it.y = s[1]; it.w = s[2]; it.h = s[3];
+      if (s[4]) it.crop = s[4]; else delete it.crop;
+    }
+    if (cropState(it) !== was.start) commit();
+    else { save(); draw(); drawInspector(); }
+  }
+  // Back to the whole picture, in place: the window grows out to the full
+  // extent rather than the picture shrinking into the window.
+  function resetCrop() {
+    var it = cropping ? cropping.it : selected();
+    if (!it || it.kind !== "image" || !it.crop) return;
+    var full = fullRect(it);
+    it.x = Math.round(full.x); it.y = Math.round(full.y);
+    it.w = Math.max(1, Math.round(full.w)); it.h = Math.max(1, Math.round(full.h));
+    delete it.crop;
+    if (cropping) { cropping.full = fullRect(it); save(); draw(); drawInspector(); }
+    else commit();
+  }
+
+  // What is being cropped away, shown as a ghost: you cannot decide where to
+  // put an edge without seeing what is on the other side of it.
+  function drawCropGhost(c) {
+    var it = cropping.it, el = images[it.name], full = cropping.full;
+    if (!el) return;
+    c.save();
+    // Only the ring OUTSIDE the window — an even-odd clip of the full extent
+    // against the window. Painting the whole picture over the top would be
+    // simpler and would hide every mark made on the picture while you crop.
+    c.beginPath();
+    c.rect(full.x, full.y, full.w, full.h);
+    c.rect(it.x, it.y, it.w, it.h);
+    c.clip("evenodd");
+    c.globalAlpha = 0.3;
+    c.drawImage(el, full.x, full.y, full.w, full.h);
+    c.restore();
+  }
+  // Screen space, so the grips stay one size at any zoom. Corner brackets and
+  // edge bars sit just OUTSIDE the window, the way every crop tool draws
+  // them — inside, they would cover the pixels being judged.
+  function drawCropChrome(c, r, dpr) {
+    var t = 3.5 * dpr;
+    var arm = Math.max(t * 2, Math.min(20 * dpr, r.w / 2, r.h / 2));
+    var accent = token("--accent-default") || "#c86";
+    c.strokeStyle = accent; c.lineWidth = 1 * dpr;
+    c.strokeRect(r.x, r.y, r.w, r.h);
+    c.fillStyle = accent;
+    var corners = [[r.x, r.y, -1, -1], [r.x + r.w, r.y, 1, -1],
+      [r.x, r.y + r.h, -1, 1], [r.x + r.w, r.y + r.h, 1, 1]];
+    for (var i = 0; i < corners.length; i++) {
+      var x = corners[i][0], y = corners[i][1], cx = corners[i][2], cy = corners[i][3];
+      c.fillRect(cx < 0 ? x - t : x + t - arm, cy < 0 ? y - t : y, arm, t);
+      c.fillRect(cx < 0 ? x - t : x, cy < 0 ? y - t : y + t - arm, t, arm);
+    }
+    var barX = Math.min(26 * dpr, r.w - arm * 2 - 6 * dpr);
+    var barY = Math.min(26 * dpr, r.h - arm * 2 - 6 * dpr);
+    if (barX > 4 * dpr) {
+      c.fillRect(r.x + (r.w - barX) / 2, r.y - t, barX, t);
+      c.fillRect(r.x + (r.w - barX) / 2, r.y + r.h, barX, t);
+    }
+    if (barY > 4 * dpr) {
+      c.fillRect(r.x - t, r.y + (r.h - barY) / 2, t, barY);
+      c.fillRect(r.x + r.w, r.y + (r.h - barY) / 2, t, barY);
+    }
+  }
+
+  // ---------------------------------------------------------------- picking
+  function toDoc(e) {
+    var r = stage.getBoundingClientRect();
+    return { x: (e.clientX - r.left - view.tx) / view.scale, y: (e.clientY - r.top - view.ty) / view.scale };
+  }
+  function inBox(p, b) { return p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h; }
+  function distToSeg(p, a, b) {
+    var dx = b.x - a.x, dy = b.y - a.y, len = dx * dx + dy * dy;
+    var t = len === 0 ? 0 : Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len));
+    return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+  }
+  function pick(p) {
+    for (var i = doc.items.length - 1; i >= 0; i--) {
+      var it = doc.items[i];
+      if (it.kind === "arrow") {
+        var q = arrowPoints(it);
+        if (distToSeg(p, q[0], q[1]) < 9 / view.scale) return it;
+      } else if (it.kind === "ink") {
+        for (var j = 1; j < it.pts.length; j++) {
+          if (distToSeg(p, it.pts[j - 1], it.pts[j]) < 9 / view.scale) return it;
+        }
+      } else if (inBox(p, box(it))) return it;
+    }
+    return null;
+  }
+  // What an arrow end may BIND to. Images are deliberately excluded: an
+  // arrow drawn across a screenshot points at a spot on the picture, not at
+  // the picture's edge — and since both ends usually land over the same
+  // image, binding them would collapse every arrow to a point.
+  /** A connection port under the pointer, on the selected or hovered shape. */
+  function portAt(p) {
+    var cur = selected();
+    var list = [];
+    if (cur) list = list.concat(ports(cur));
+    if (hover !== null && (!cur || hover !== cur.id)) list = list.concat(ports(byId(hover)));
+    for (var i = 0; i < list.length; i++) {
+      if (Math.hypot(p.x - list[i].x, p.y - list[i].y) < 9 / view.scale) return list[i];
+    }
+    return null;
+  }
+  function pickShape(p, exceptId) {
+    for (var i = doc.items.length - 1; i >= 0; i--) {
+      var it = doc.items[i];
+      if (it.id === exceptId || it.kind === "arrow" || it.kind === "ink" ||
+          it.kind === "text" || it.kind === "image") continue;
+      if (inBox(p, box(it))) return it;
+    }
+    return null;
+  }
+  // ------------------------------------------------------------------ items
+  var SIZES = {
+    rect: { w: 180, h: 96 }, ellipse: { w: 160, h: 100 }, diamond: { w: 160, h: 100 },
+    note: { w: 180, h: 120 }, text: { w: 260, h: 30 }
+  };
+  function shape(kind, p) {
+    var s = SIZES[kind] || SIZES.rect;
+    var it = { id: 0, kind: kind, x: Math.round(p.x - s.w / 2), y: Math.round(p.y - s.h / 2),
+      w: s.w, h: s.h, text: "", font: style.font, size: style.size,
+      stroke: "none", strokeW: style.strokeW, fill: "none", ink: style.ink };
+    if (SHAPE_DEFAULTS[kind]) {
+      var look = lookOf(kind);
+      SHAPE_FIELDS.forEach(function (f) { it[f] = look[f]; });
+    }
+    return it;
+  }
+  function place(kind, p) {
+    var it = shape(kind, p);
+    it.id = doc.next++;
+    doc.items.push(it);
+    sel = it.id; setTool("select"); commit();
+    // Every shape that can hold text starts ready for it: dropping a box and
+    // typing its label is one gesture, and the caret is where the words will
+    // be. Escape leaves it blank.
+    if (kind !== "image") openEditor(it);
+    return it;
+  }
+
+  // --------------------------------------------------------------- gestures
+  var drag = null, panKey = false, hover = null, lastPoint = null;
+  cv.addEventListener("pointerdown", function (e) {
+    if (e.button !== 0 && e.button !== 1) return;
+    lastPoint = toDoc(e);
+    if (editing) closeEditor();
+    closePicker(); closeMenu();
+    cv.setPointerCapture(e.pointerId);
+    var p = toDoc(e);
+    if (e.button === 1 || panKey) { drag = { kind: "pan", sx: e.clientX, sy: e.clientY, tx: view.tx, ty: view.ty }; return; }
+    if (clipMode) { drag = { kind: "clip", ox: p.x, oy: p.y, x: p.x, y: p.y }; return; }
+    if (cropping) {
+      var ch = cropHandleAt(p);
+      if (ch) { drag = { kind: "crop-resize", h: ch, b: cropRect() }; return; }
+      // Inside the window drags the PICTURE under it, which is the other half
+      // of framing a crop: the window says how much, this says which part.
+      if (inBox(p, cropRect())) {
+        drag = { kind: "crop-pan", ox: p.x, oy: p.y, fx: cropping.full.x, fy: cropping.full.y };
+        return;
+      }
+      // A click outside the window means done — and then goes on to do
+      // whatever that click would ordinarily have done.
+      closeCrop(false);
+    }
+    if (tool === "pen") {
+      var ink = { id: doc.next++, kind: "ink", pts: [p], stroke: style.stroke, strokeW: style.strokeW };
+      doc.items.push(ink); drag = { kind: "ink", it: ink }; draw(); return;
+    }
+    if (tool === "arrow") {
+      var ar = { id: doc.next++, kind: "arrow", a: { x: p.x, y: p.y }, b: { x: p.x, y: p.y },
+        stroke: style.stroke, ink: style.stroke, strokeW: style.strokeW, text: "",
+        font: style.font, size: 14, headA: style.headA === true, headB: style.headB !== false };
+      var from = pickShape(p, ar.id);
+      if (from) ar.a.item = from.id;
+      doc.items.push(ar); sel = ar.id; drag = { kind: "arrow-end", it: ar, end: "b" }; draw(); return;
+    }
+    if (tool !== "select") { place(tool, p); return; }
+
+    // A port under the pointer starts a connection, from the selected shape
+    // or from the one being hovered — checked before the resize handles,
+    // which sit closer to the shape than the floating connection ports.
+    var port = portAt(p);
+    if (tool === "select" && port) {
+      var link = { id: doc.next++, kind: "arrow",
+        a: { x: port.x, y: port.y, item: port.id, side: port.side },
+        b: { x: p.x, y: p.y },
+        stroke: style.stroke, ink: style.stroke, strokeW: style.strokeW, text: "",
+        font: style.font, size: 14, headA: style.headA === true, headB: style.headB !== false };
+      doc.items.push(link); sel = link.id;
+      drag = { kind: "arrow-end", it: link, end: "b" };
+      draw(); drawInspector(); return;
+    }
+    var cur = selected(), h = resizeAt(cur, p);
+    if (h) {
+      drag = h.end ? { kind: "arrow-end", it: cur, end: h.end }
+        : { kind: "resize", it: cur, h: h, b: box(cur), ox: p.x, oy: p.y };
+      return;
+    }
+    var hit = pick(p);
+    sel = hit ? hit.id : null;
+    drag = hit && hit.locked ? null : hit
+      ? { kind: "move", it: hit, ox: p.x, oy: p.y, b: box(hit), pts: hit.pts ? JSON.stringify(hit.pts) : null }
+      : { kind: "pan", sx: e.clientX, sy: e.clientY, tx: view.tx, ty: view.ty };
+    draw(); drawInspector();
+  });
+
+  cv.addEventListener("pointermove", function (e) {
+    lastPoint = toDoc(e);
+    if (!drag) {
+      if (clipMode) return;
+      if (cropping) {
+        var ch = cropHandleAt(lastPoint);
+        cv.style.cursor = ch ? ch.cur : (inBox(lastPoint, cropRect()) ? "move" : "default");
+        return;
+      }
+      // Only to decide whose ports are on screen; redrawn on change only.
+      if (tool !== "select") return;
+      var h = resizeAt(selected(), lastPoint);
+      cv.style.cursor = portAt(lastPoint) ? "crosshair" : h
+        ? (h.end ? "crosshair" : !h.cx ? "ns-resize" : !h.cy ? "ew-resize" : h.cx === h.cy ? "nwse-resize" : "nesw-resize") : "";
+      var over = pick(lastPoint);
+      var id = over ? over.id : null;
+      if (id !== hover) { hover = id; schedule(); }
+      return;
+    }
+    var p = toDoc(e);
+    snapGuides = [];
+    if (drag.kind === "clip") { drag.x = p.x; drag.y = p.y; schedule(); return; }
+    if (drag.kind === "pan") {
+      view.tx = drag.tx + (e.clientX - drag.sx); view.ty = drag.ty + (e.clientY - drag.sy);
+      schedule(); positionInspector(); return;
+    }
+    if (drag.kind === "crop-resize") {
+      var cf = cropping.full, hh = drag.h, cb = drag.b;
+      // Never past the picture's own edge, and never past the opposite edge
+      // of the window — a crop with no area has nothing left to grab.
+      var mn = Math.min(MIN_CROP, cf.w, cf.h);
+      var cx1 = cb.x, cy1 = cb.y, cx2 = cb.x + cb.w, cy2 = cb.y + cb.h;
+      if (hh.cx < 0) cx1 = clamp(p.x, cf.x, cx2 - mn);
+      else if (hh.cx > 0) cx2 = clamp(p.x, cx1 + mn, cf.x + cf.w);
+      if (hh.cy < 0) cy1 = clamp(p.y, cf.y, cy2 - mn);
+      else if (hh.cy > 0) cy2 = clamp(p.y, cy1 + mn, cf.y + cf.h);
+      setCrop(cropping.it, cf, { x: cx1, y: cy1, w: cx2 - cx1, h: cy2 - cy1 });
+      schedule(); positionInspector(); return;
+    }
+    if (drag.kind === "crop-pan") {
+      var ci = cropping.it, fl = cropping.full;
+      // The picture slides, the window does not. Bounded so the window never
+      // hangs off the picture and shows the page through it.
+      fl.x = clamp(drag.fx + (p.x - drag.ox), ci.x + ci.w - fl.w, ci.x);
+      fl.y = clamp(drag.fy + (p.y - drag.oy), ci.y + ci.h - fl.h, ci.y);
+      setCrop(ci, fl, cropRect());
+      schedule(); return;
+    }
+    if (drag.kind === "ink") { drag.it.pts.push(p); schedule(); return; }
+    if (drag.kind === "arrow-end") {
+      var end = drag.it[drag.end];
+      end.x = p.x; end.y = p.y;
+      var other = drag.it[drag.end === "a" ? "b" : "a"];
+      // A port wins over the shape's body: dropping on one pins the line to
+      // that side instead of letting it pick its own exit.
+      var onPort = portAt(p);
+      if (onPort && onPort.id !== other.item && onPort.id !== drag.it.id) {
+        end.item = onPort.id; end.side = onPort.side;
+      } else {
+        var over = pickShape(p, drag.it.id);
+        delete end.side;
+        if (over && over.id !== other.item) end.item = over.id; else delete end.item;
+      }
+      schedule(); return;
+    }
+    if (drag.kind === "move") {
+      var dx = p.x - drag.ox, dy = p.y - drag.oy, it = drag.it;
+      if (it.kind === "ink") {
+        var base = JSON.parse(drag.pts);
+        for (var i = 0; i < base.length; i++) it.pts[i] = { x: base[i].x + dx, y: base[i].y + dy };
+      } else if (it.kind === "arrow") {
+        if (!drag.a0) { drag.a0 = { x: it.a.x, y: it.a.y }; drag.b0 = { x: it.b.x, y: it.b.y }; }
+        if (!it.a.item) { it.a.x = drag.a0.x + dx; it.a.y = drag.a0.y + dy; }
+        if (!it.b.item) { it.b.x = drag.b0.x + dx; it.b.y = drag.b0.y + dy; }
+      } else {
+        var x = drag.b.x + dx, y = drag.b.y + dy;
+        if (!e.altKey) {
+          x += snapAxis([x, x + drag.b.w / 2, x + drag.b.w], "x", it);
+          y += snapAxis([y, y + drag.b.h / 2, y + drag.b.h], "y", it);
+        }
+        it.x = Math.round(x); it.y = Math.round(y);
+      }
+      schedule(); positionInspector(); return;
+    }
+    if (drag.kind === "resize") {
+      resizeBox(drag, p, e.altKey);
+      schedule(); positionInspector(); return;
+    }
+  });
+
+  cv.addEventListener("pointerup", function () {
+    if (!drag) return;
+    var was = drag; drag = null; snapGuides = []; cv.style.cursor = "";
+    if (was.kind === "pan") return;
+    if (was.kind === "clip") { finishClip(clipRect(was)); return; }
+    // A crop drag does not commit: the whole session is one undo step, so
+    // Escape can still put the picture back after a dozen of them.
+    if (was.kind === "crop-resize" || was.kind === "crop-pan") { save(); draw(); return; }
+    if (was.kind === "ink" && was.it.pts.length < 2) { doc.items.pop(); draw(); return; }
+    if (snapshot() !== before) commit(); else draw();
+    if (was.kind === "arrow-end" && tool === "arrow") setTool("select");
+  });
+
+  cv.addEventListener("pointercancel", function () {
+    if (!drag) return;
+    var was = drag; drag = null; snapGuides = []; cv.style.cursor = "";
+    if (was.kind === "clip") { setClipMode(false); return; }
+    if (was.kind !== "pan") restore(before); else draw();
+  });
+
+  cv.addEventListener("dblclick", function (e) {
+    if (cropping || clipMode) return;
+    var hit = pick(toDoc(e));
+    if (!hit || hit.locked || hit.kind === "ink") return;
+    sel = hit.id;
+    // One gesture for every item: open the thing for editing. For a picture
+    // that means its crop; for everything else, its text.
+    if (hit.kind === "image") { openCrop(hit); return; }
+    openEditor(hit); drawInspector();
+  });
+
+  cv.addEventListener("wheel", function (e) {
+    e.preventDefault();
+    var r = stage.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+    var next = Math.min(6, Math.max(0.05, view.scale * Math.exp(-e.deltaY * 0.0015)));
+    view.tx = mx - (mx - view.tx) * (next / view.scale);
+    view.ty = my - (my - view.ty) * (next / view.scale);
+    view.scale = next; schedule(); positionInspector();
+  }, { passive: false });
+
+  // ------------------------------------------------------------------- text
+  var editing = null, editCancelled = false;
+  function openEditor(it) {
+    if (it.locked) return;
+    editing = it;
+    editCancelled = false;
+    editor.style.display = "block";
+    editor.style.fontFamily = fontStack(it.font || "code");
+    editor.style.fontSize = ((it.size || 16) * view.scale) + "px";
+    editor.style.lineHeight = "1.35";
+    editor.style.color = resolveColor(it.ink) || resolveColor(it.stroke) || token("--text-strong");
+    editor.style.caretColor = editor.style.color;
+    editor.style.textAlign = (it.kind === "note" || it.kind === "text") ? "left" : "center";
+    editor.textContent = it.text || "";
+    layoutEditor();
+    editor.focus();
+    var range = document.createRange();
+    range.selectNodeContents(editor);
+    var sn = window.getSelection();
+    sn.removeAllRanges(); sn.addRange(range);
+    draw();
+  }
+  /** Put the box exactly where the canvas would have drawn the text: same
+   *  inset for a sticky, same vertical centring for a shape — recomputed as
+   *  you type, so the words stay where they will end up. */
+  function layoutEditor() {
+    var it = editing;
+    if (!it) return;
+    var pad = it.kind === "note" ? 9 : (it.kind === "text" ? 0 : 7);
+    var w = it.w - pad * 2;
+    editor.style.width = Math.max(24, w * view.scale) + "px";
+    editor.style.left = ((it.x + pad) * view.scale + view.tx) + "px";
+    var top;
+    if (it.kind === "note" || it.kind === "text") top = it.y + pad;
+    else {
+      ctx.font = fontFor(it);
+      var lines = layout(ctx, editor.textContent || "", w);
+      top = it.y + it.h / 2 - (lines.length * lineH(it)) / 2;
+    }
+    editor.style.top = (top * view.scale + view.ty) + "px";
+  }
+  function closeEditor() {
+    if (!editing) return;
+    var it = editing, text = editCancelled ? (it.text || "") : editor.textContent;
+    editing = null;
+    editor.style.display = "none";
+    if ((it.text || "") !== text) { it.text = text; refit(it); commit(); } else draw();
+  }
+  editor.addEventListener("input", function () { layoutEditor(); });
+  editor.addEventListener("blur", closeEditor);
+  editor.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") { editCancelled = true; editor.blur(); }
+    else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); editor.blur(); }
+    e.stopPropagation();
+  });
+  // A sticky or a text box takes the height its text needs — a half-empty
+  // card reads as a mistake and a clipped one loses the words.
+  function refit(it) {
+    if (it.locked) return;
+    if (it.kind !== "note" && it.kind !== "text") return;
+    var pad = it.kind === "note" ? 18 : 0;
+    ctx.font = fontFor(it);
+    var lines = layout(ctx, it.text || "", it.w - pad);
+    it.h = Math.max(it.kind === "note" ? 64 : 24, Math.ceil(lines.length * lineH(it)) + pad);
+  }
+
+  // ------------------------------------------------------------------- keys
+  // Cmd+V on macOS dispatches the DOM paste event AFTER the keydown task
+  // (gotcha-cmd-v-on-macos-dispatches-the-dom-paste-event-after-the-keydown-
+  // task), so the latch in onPasteKey would read false, the host would adopt
+  // the image, and then the late paste event would adopt it again. Same gate
+  // the composer uses: on a Mac only Ctrl+V takes the host fallback, and
+  // Cmd+V is left to the paste event alone.
+  var IS_MAC = /Mac|iP/.test(navigator.platform);
+  window.addEventListener("keydown", function (e) {
+    if (editing || (e.target && e.target.tagName === "INPUT") || (e.target && e.target.tagName === "SELECT")) return;
+    // Swallowed, or Space would also press whichever bar button the last
+    // click focused — Send again, or "Cancel clip" mid-clip.
+    if (e.code === "Space") { e.preventDefault(); panKey = true; return; }
+    if (clipMode) {
+      if (e.key === "Escape") { e.preventDefault(); drag = null; setClipMode(false); }
+      return;
+    }
+    if (cropping) {
+      if (e.key === "Enter") { e.preventDefault(); closeCrop(false); return; }
+      if (e.key === "Escape") { e.preventDefault(); closeCrop(true); return; }
+      // Anything else that edits the document finishes the crop first, so the
+      // shortcut acts on a settled drawing rather than a half-made one.
+      if (e.ctrlKey || e.metaKey || e.key === "Delete" || e.key === "Backspace") closeCrop(false);
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+      e.preventDefault(); if (e.shiftKey) redo(); else undo(); return;
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "c") { e.preventDefault(); copySelected(); return; }
+    if ((IS_MAC ? e.ctrlKey && !e.metaKey : e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "v") { onPasteKey(); return; }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "d") { e.preventDefault(); duplicateSelected(); return; }
+    if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "l") {
+      e.preventDefault(); toggleLock(); return;
+    }
+    if (e.key === "Delete" || e.key === "Backspace") {
+      if (sel == null) return;
+      e.preventDefault(); removeSelected(); return;
+    }
+    if (e.key === "Escape") { sel = null; closePicker(); closeMenu(); draw(); drawInspector(); return; }
+    var hit = { v: "select", r: "rect", o: "ellipse", d: "diamond", n: "note", t: "text", a: "arrow", p: "pen" }[e.key.toLowerCase()];
+    if (hit && !e.ctrlKey && !e.metaKey) setTool(hit);
+  });
+  window.addEventListener("keyup", function (e) {
+    if (e.code !== "Space") return;
+    panKey = false;
+    if (!editing && !(e.target && /INPUT|SELECT/.test(e.target.tagName))) e.preventDefault();
+  });
+
+  function removeSelected() {
+    if (!selected() || selected().locked) return;
+    var gone = sel;
+    doc.items = doc.items.filter(function (i) { return i.id !== gone; });
+    doc.items.forEach(function (i) {
+      if (i.kind !== "arrow") return;
+      ["a", "b"].forEach(function (k) {
+        if (i[k].item === gone) { delete i[k].item; delete i[k].side; }
+      });
+    });
+    sel = null; commit();
+  }
+  /** A standalone copy: a bound arrow end becomes the point it currently
+   *  resolves to, so the copy does not snap back onto the original's shapes
+   *  (and survives them being deleted). */
+  function detached(src) {
+    var c = JSON.parse(JSON.stringify(src));
+    if (c.kind === "arrow") {
+      var p = arrowPoints(src);
+      c.a = { x: p[0].x, y: p[0].y };
+      c.b = { x: p[1].x, y: p[1].y };
+    }
+    return c;
+  }
+  function cloneItem(src, dx, dy) {
+    var c = JSON.parse(JSON.stringify(src));
+    c.id = doc.next++;
+    c.locked = false;
+    if (c.kind === "ink") c.pts = c.pts.map(function (q) { return { x: q.x + dx, y: q.y + dy }; });
+    else if (c.kind === "arrow") {
+      c.a = { x: c.a.x + dx, y: c.a.y + dy };
+      c.b = { x: c.b.x + dx, y: c.b.y + dy };
+    } else { c.x += dx; c.y += dy; }
+    return c;
+  }
+  // Offset, so the copy is visibly a copy rather than sitting exactly on top
+  // of the original and looking like nothing happened.
+  function duplicateSelected() {
+    if (cropping) closeCrop(false);
+    var it = selected();
+    if (!it) return;
+    doc.items.push(cloneItem(detached(it), 24, 24));
+    sel = doc.items[doc.items.length - 1].id;
+    commit();
+  }
+
+  // Ctrl+C / Ctrl+V for the drawing's own items. The clipboard is this
+  // slate's, not the OS's: the frame cannot write anything but text to the
+  // real one, and a shape is not text.
+  var clip = null;
+  function copySelected() {
+    var it = selected();
+    if (!it) return;
+    clip = detached(it);
+    chip("copied");
+  }
+  /** Pastes at the pointer when it is over the canvas, which is where Miro
+   *  puts it and where you are looking. Returns false when there is nothing
+   *  to paste, so Ctrl+V can fall through to the image path. */
+  function pasteClip() {
+    if (!clip) return false;
+    var b = box(clip);
+    var to = lastPoint || { x: b.x + b.w / 2 + 24, y: b.y + b.h / 2 + 24 };
+    var copy = cloneItem(clip, to.x - (b.x + b.w / 2), to.y - (b.y + b.h / 2));
+    doc.items.push(copy);
+    sel = copy.id;
+    commit();
+    return true;
+  }
+  function reorder(dir) {
+    var it = selected();
+    if (!it || it.locked) return;
+    doc.items = doc.items.filter(function (i) { return i !== it; });
+    if (dir > 0) doc.items.push(it); else doc.items.unshift(it);
+    commit();
+  }
+
+  function toggleLock() {
+    var it = selected();
+    if (!it) return;
+    if (!it.locked && it.kind === "arrow") {
+      var pts = arrowPoints(it);
+      it.a = { x: pts[0].x, y: pts[0].y }; it.b = { x: pts[1].x, y: pts[1].y };
+    }
+    it.locked = !it.locked;
+    closePicker(); closeMenu(); commit();
+  }
+
+  // ---------------------------------------------------------------- chrome
+  function setTool(next) {
+    if (cropping && next !== "select") closeCrop(false);
+    tool = next;
+    cv.setAttribute("data-tool", next);
+    var btns = document.querySelectorAll("#rail button");
+    for (var i = 0; i < btns.length; i++) {
+      btns[i].setAttribute("aria-pressed", String(btns[i].getAttribute("data-tool") === next));
+    }
+  }
+  var chipTimer = null;
+  function chip(text) {
+    var el = document.getElementById("hint");
+    clearTimeout(chipTimer);
+    // Clip mode owns the line until it ends.
+    if (clipMode) return;
+    el.textContent = "";
+    if (!text) { el.style.display = "none"; return; }
+    var span = document.createElement("span");
+    span.textContent = text;
+    el.appendChild(span);
+    el.style.display = "flex";
+    chipTimer = setTimeout(function () { el.style.display = "none"; }, 5000);
+  }
+
+  function buildChrome() {
+    var rail = document.getElementById("rail");
+    rail.innerHTML = TOOLS.map(function (t, i) {
+      return (i === 1 || i === 6 ? '<span class="rule"></span>' : "") +
+        ibtn(t[1], t[2], 'data-tool="' + t[0] + '"');
+    }).join("");
+    Array.prototype.forEach.call(rail.querySelectorAll("button"), function (b) {
+      b.onpointerdown = function (e) { railPress(e, b.getAttribute("data-tool")); };
+    });
+
+    document.getElementById("ops").innerHTML =
+      ibtn("image", "Paste image  ·  Ctrl+V", 'id="paste"') +
+      ibtn("fit", "Fit everything in view", 'id="fit"') +
+      '<span class="rule"></span>' +
+      ibtn("undo", "Undo  ·  Ctrl+Z", 'id="undo"') +
+      ibtn("redo", "Redo", 'id="redo"') +
+      ibtn("trash", "Clear unlocked items", 'id="clear"');
+    document.getElementById("paste").onclick = pasteFromHost;
+    document.getElementById("fit").onclick = fit;
+    document.getElementById("undo").onclick = undo;
+    document.getElementById("redo").onclick = redo;
+    document.getElementById("clear").onclick = function () {
+      // The id counter carries over: reusing ids after an undo would collide
+      // with the items the undo brought back. The image cache is left alone
+      // for the same reason — it is keyed by name and costs nothing.
+      if (cropping) closeCrop(false);
+      doc = { items: doc.items.filter(function (it) { return it.locked; }), next: doc.next };
+      sel = null;
+      commit();
+    };
+    // Say what came of it: a picker that never showed and a cancel look
+    // identical from here otherwise.
+    document.getElementById("link").onclick = function () {
+      slate.agent.connect().then(function (outcome) {
+        if (outcome === "unavailable") chip("can't connect from here — " + (slate.agent.status().unavailable || "no agent sessions to pick from"));
+        else if (outcome === "connected") drawLink();
+      }).catch(function (e) { chip("connect failed: " + String((e && e.message) || e)); });
+    };
+    document.getElementById("send").onclick = send;
+    document.getElementById("clip").onclick = function () { setClipMode(!clipMode); };
+  }
+
+  // A press on a shape tool that MOVES onto the canvas drops it where it is
+  // released, with a ghost under the cursor on the way; a press that does not
+  // move just arms the tool. Pointer events only — HTML5 drag-and-drop does
+  // not fire in this webview (gotcha 189).
+  function railPress(e, kind) {
+    setTool(kind);
+    if (kind === "select" || kind === "arrow" || kind === "pen") return;
+    var moved = false;
+    function mv(ev) {
+      if (!moved && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 5) return;
+      moved = true;
+      var r = stage.getBoundingClientRect();
+      ghost = (ev.clientX >= r.left && ev.clientX <= r.right && ev.clientY >= r.top && ev.clientY <= r.bottom)
+        ? shape(kind, toDoc(ev)) : null;
+      schedule();
+    }
+    function up(ev) {
+      window.removeEventListener("pointermove", mv);
+      window.removeEventListener("pointerup", up);
+      var had = ghost; ghost = null;
+      if (!moved || !had) { draw(); return; }
+      place(kind, toDoc(ev));
+    }
+    window.addEventListener("pointermove", mv);
+    window.addEventListener("pointerup", up);
+  }
+
+  // -------------------------------------------------------------- inspector
+  // What is selected decides what is on it — a pen stroke has no fill and an
+  // image has no font, and showing dead controls is worse than showing none.
+  // What is selected decides what is on it — a pen stroke has no fill and an
+  // image has no font, and showing dead controls is worse than showing none.
+  function fieldLabel(field, it) {
+    if (field === "stroke") return (it.kind === "arrow" || it.kind === "ink") ? "Line" : "Border";
+    return field === "fill" ? "Fill" : "Text";
+  }
+  function fieldsFor(it) {
+    if (!it) return [];
+    if (it.kind === "image") return [];
+    if (it.kind === "arrow" || it.kind === "ink") return ["stroke"];
+    if (it.kind === "text") return ["ink"];
+    if (it.kind === "note") return ["fill", "ink"];
+    return ["stroke", "fill", "ink"];
+  }
+  function hasType(it) {
+    return it && it.kind !== "image" && it.kind !== "ink";
+  }
+  function hasWidth(it) {
+    return it && it.kind !== "image" && it.kind !== "text" && it.kind !== "note";
+  }
+  function swatchBtn(field, it) {
+    var c = swatchStyle(it[field]);
+    return '<button class="chipbtn" data-field="' + field + '">' +
+      '<span class="dot" data-none="' + c.none + '" style="background:' + c.css + '"></span>' +
+      fieldLabel(field, it) + "</button>";
+  }
+  // No `title` on these: an <input> cannot carry the frame's own tooltip
+  // (no pseudo-elements on a replaced element) and a native one is the OS
+  // tooltip. Grouping each number beside the control it belongs to is what
+  // makes it readable; the aria-label is for anyone not reading the group.
+  function numField(id, value, min, max, tip) {
+    return '<input class="num" id="' + id + '" type="number" min="' + min + '" max="' + max +
+      '" step="1" aria-label="' + tip + '" value="' + value + '">';
+  }
+
+  // Two groups: what your settings resolve to, then the faces this machine
+  // actually has. The <optgroup> IS the separator.
+  function fontSelect(it) {
+    var cur = it.font || "code";
+    function opts(group) {
+      return FONTS.filter(function (f) { return f.group === group; }).map(function (f) {
+        return '<option value="' + f.key + '"' + (cur === f.key ? " selected" : "") + ">" + f.label + "</option>";
+      }).join("");
+    }
+    return '<select id="font" aria-label="Font">' +
+      '<optgroup label="Your settings">' + opts("yours") + "</optgroup>" +
+      '<optgroup label="Installed">' + opts("faces") + "</optgroup></select>";
+  }
+
+  function drawInspector() {
+    var el = document.getElementById("inspector");
+    if (cropping) { drawCropBar(el); return; }
+    var it = selected();
+    // Contextual, or nothing: a bar with no selection has no subject, and a
+    // row of controls that edits something invisible is a puzzle. Styles you
+    // apply to a selection carry to the next shape you draw instead.
+    if (!it) { el.style.display = "none"; closePicker(); closeMenu(); return; }
+    var fields = fieldsFor(it);
+    var html = "";
+    // The line's colour and its thickness are ONE cluster; so are the text
+    // colour, its face and its size.
+    if (fields.indexOf("stroke") >= 0) {
+      html += '<span class="grp">' + swatchBtn("stroke", it) +
+        (hasWidth(it) ? numField("strokeW", it.strokeW == null ? 2 : it.strokeW, 0, 64, "Thickness") : "") + "</span>";
+    }
+    if (fields.indexOf("fill") >= 0) html += '<span class="grp">' + swatchBtn("fill", it) + "</span>";
+    if (it.kind === "arrow") {
+      html += ibtn("headA", "Arrowhead at the start", 'id="headA" aria-pressed="' + (it.headA === true) + '"') +
+        ibtn("headB", "Arrowhead at the end", 'id="headB" aria-pressed="' + (it.headB !== false) + '"');
+    }
+    if (fields.indexOf("ink") >= 0 || hasType(it)) {
+      html += '<span class="grp">' +
+        (fields.indexOf("ink") >= 0 ? swatchBtn("ink", it) : "") +
+        (hasType(it)
+          ? fontSelect(it) + numField("size", it.size || 16, 8, 200, "Text size") +
+            ibtn("caret", "Text size", 'id="sizeMenu"')
+          : "") + "</span>";
+    }
+    if (it.kind === "image") html += ibtn("crop", "Crop  ·  double-click", 'id="crop"');
+    html += '<span class="rule"></span>' +
+      ibtn("duplicate", "Duplicate  ·  Ctrl+D", 'id="dup"') +
+      ibtn("front", "Bring to front", 'id="front"') +
+      ibtn("back", "Send to back", 'id="back"') +
+      ibtn("trash", "Delete  ·  Del", 'id="del"');
+    if (it.locked) html = ibtn("duplicate", "Duplicate  ·  Ctrl+D", 'id="dup"');
+    html += ibtn(it.locked ? "unlock" : "lock", it.locked ? "Unlock selection  ·  Ctrl+Shift+L" : "Lock selection  ·  Ctrl+Shift+L", 'id="lock" aria-pressed="' + !!it.locked + '"');
+    el.innerHTML = html;
+    el.style.display = "flex";
+    el.querySelector("#lock").onclick = toggleLock;
+
+    Array.prototype.forEach.call(el.querySelectorAll("[data-field]"), function (b) {
+      b.onclick = function () { openPicker(b, b.getAttribute("data-field")); };
+    });
+    var sw = el.querySelector("#strokeW");
+    // A cleared field means 0 — the number the box now shows nothing of.
+    if (sw) sw.onchange = function () { apply("strokeW", Math.max(0, Math.min(64, Number(sw.value) || 0))); };
+    var fo = el.querySelector("#font");
+    if (fo) fo.onchange = function () { apply("font", fo.value); };
+    var sz = el.querySelector("#size");
+    // Cleared is 0 here too, which the 8 px floor then catches.
+    if (sz) sz.onchange = function () { apply("size", Math.max(8, Math.min(200, Number(sz.value) || 0))); };
+    var szm = el.querySelector("#sizeMenu");
+    if (szm) szm.onclick = function () {
+      openMenu(szm, SIZE_STEPS, it.size || 16, function (v) { apply("size", v); });
+    };
+    ["headA", "headB"].forEach(function (k) {
+      var b = el.querySelector("#" + k);
+      if (b) b.onclick = function () { apply(k, !(k === "headB" ? it.headB !== false : it.headA === true)); };
+    });
+    var cr = el.querySelector("#crop");
+    if (cr) cr.onclick = function () { openCrop(it); };
+    var dp = el.querySelector("#dup");
+    if (dp) dp.onclick = duplicateSelected;
+    var fr = el.querySelector("#front");
+    if (fr) fr.onclick = function () { reorder(1); };
+    var bk = el.querySelector("#back");
+    if (bk) bk.onclick = function () { reorder(-1); };
+    var dl = el.querySelector("#del");
+    if (dl) dl.onclick = removeSelected;
+    positionInspector();
+  }
+
+  // Cropping gets its own bar: none of the ordinary controls apply to it,
+  // and leaving them there invites an edit the crop is about to overwrite.
+  function drawCropBar(el) {
+    el.innerHTML = '<span class="unit">Crop</span>' +
+      '<button class="chipbtn" id="cropfull">Whole picture</button>' +
+      '<span class="rule"></span>' +
+      '<button class="chipbtn" id="cropdone">Done</button>';
+    el.style.display = "flex";
+    el.querySelector("#cropfull").onclick = resetCrop;
+    el.querySelector("#cropdone").onclick = function () { closeCrop(false); };
+    positionInspector();
+  }
+
+  var inspectorSide = "above";
+  function positionInspector() {
+    var el = document.getElementById("inspector");
+    if (el.style.display === "none") return;
+    var it = selected();
+    if (!it) return;
+    var r = stage.getBoundingClientRect();
+    var w = el.offsetWidth || 320, h = el.offsetHeight || 36;
+    var b = box(it);
+    var left = b.x * view.scale + view.tx + (b.w * view.scale - w) / 2;
+    var top = b.y * view.scale + view.ty - h - 14;
+    inspectorSide = "above";
+    if (top < 52) { top = b.y * view.scale + view.ty + b.h * view.scale + 14; inspectorSide = "below"; }
+    el.style.left = Math.max(8, Math.min(r.width - w - 8, left)) + "px";
+    el.style.top = Math.max(8, Math.min(r.height - h - 8, top)) + "px";
+  }
+
+  // Applying a style to a selection also makes it the style of the NEXT
+  // shape — which is the only way to set one now that the bar is contextual,
+  // and is what every board tool does anyway.
+  function apply(key, value) {
+    var it = selected();
+    if (!it || it.locked) return;
+    it[key] = value;
+    remember(it, key, value);
+    if (key === "size" || key === "font") refit(it);
+    commit();
+  }
+  function applyColor(field, value) {
+    var it = selected();
+    if (!it || it.locked) return;
+    it[field] = value;
+    remember(it, field, value);
+    commit();
+  }
+
+  // --------------------------------------------------------------- menus
+  function closeMenu() { document.getElementById("menu").style.display = "none"; }
+  function openMenu(anchor, values, current, pick) {
+    var el = document.getElementById("menu");
+    if (el.style.display === "flex" && el.dataset.anchor === anchor.id) { closeMenu(); return; }
+    el.dataset.anchor = anchor.id;
+    el.innerHTML = values.map(function (v) {
+      return '<button data-v="' + v + '"' + (String(v) === String(current) ? ' aria-pressed="true"' : "") +
+        ">" + v + "</button>";
+    }).join("");
+    el.style.display = "flex";
+    Array.prototype.forEach.call(el.querySelectorAll("button"), function (b) {
+      b.onclick = function () { closeMenu(); pick(Number(b.getAttribute("data-v"))); };
+    });
+    placePopover(el, anchor);
+  }
+  // Open AWAY from the artwork: the bar sits above the selection, so a
+  // popover goes above the bar — dropping it below would put it straight on
+  // top of the thing being edited.
+  function placePopover(el, anchor) {
+    var ar = anchor.getBoundingClientRect(), sr = stage.getBoundingClientRect();
+    var ir = document.getElementById("inspector").getBoundingClientRect();
+    el.style.left = Math.max(8, Math.min(sr.width - el.offsetWidth - 8, ar.left - sr.left)) + "px";
+    var ph = el.offsetHeight || 210;
+    var above = ir.top - sr.top - ph - 8;
+    var below = ir.bottom - sr.top + 8;
+    var top = inspectorSide === "above" ? above : below;
+    if (top < 8) top = (below + ph < sr.height ? below : 8);
+    else if (top + ph > sr.height) top = Math.max(8, above);
+    el.style.top = top + "px";
+  }
+
+  // ----------------------------------------------------------- colour picker
+  var picking = null;
+  function closePicker() { picking = null; document.getElementById("picker").style.display = "none"; }
+  function openPicker(anchor, field) {
+    var el = document.getElementById("picker");
+    if (picking && picking.field === field) { closePicker(); return; }
+    picking = { field: field };
+    var it = selected();
+    var current = (it || style)[field] || "none";
+    el.innerHTML =
+      '<div id="swatches"></div>' +
+      '<canvas id="sv" width="170" height="104"></canvas>' +
+      '<canvas id="hue" width="170" height="12"></canvas>' +
+      '<div style="display:flex;gap:4px">' +
+      '<input id="hex" spellcheck="false" value="' + (current.indexOf("#") === 0 ? current : "") + '" placeholder="#rrggbb">' +
+      '<button class="chipbtn" id="nofill">None</button></div>' +
+      '<label class="chipbtn"><input id="systemColor" type="color" aria-label="System color picker">System picker</label>' +
+      (typeof window.EyeDropper === "function" ? ibtn("eyedropper", "Pick a color from the desktop", 'id="eyedropper"') : "");
+    el.style.display = "flex";
+    var swatches = el.querySelector("#swatches");
+    swatches.innerHTML = SWATCH_KEYS.map(function (k) {
+      return '<button class="sw" data-token="' + k + '" aria-label="' + k + '" style="background:' +
+        resolveColor("token:" + k) + '"' + (current === "token:" + k ? ' aria-pressed="true"' : "") + "></button>";
+    }).join("");
+    Array.prototype.forEach.call(swatches.querySelectorAll("button"), function (b) {
+      b.onclick = function () { applyColor(field, "token:" + b.getAttribute("data-token")); closePicker(); };
+    });
+    el.querySelector("#nofill").onclick = function () { applyColor(field, "none"); closePicker(); };
+    var hex = el.querySelector("#hex");
+    hex.onchange = function () {
+      var v = hex.value.trim();
+      if (/^#[0-9a-fA-F]{6}$/.test(v)) { applyColor(field, v.toLowerCase()); }
+    };
+    var nativeColor = el.querySelector("#systemColor");
+    var probe = document.createElement("canvas").getContext("2d");
+    probe.fillStyle = resolveColor(current) || "#000000";
+    probe.fillRect(0, 0, 1, 1);
+    nativeColor.value = toHex(Array.prototype.slice.call(probe.getImageData(0, 0, 1, 1).data, 0, 3));
+    var target = it, session = picking;
+    function picked(value) {
+      if (picking !== session || selected() !== target || !target || target.locked) return;
+      hex.value = value; nativeColor.value = value;
+      applyColor(field, value);
+      wirePicker(el, field, value);
+    }
+    nativeColor.onchange = function () { picked(nativeColor.value); };
+    var dropper = el.querySelector("#eyedropper");
+    if (dropper) dropper.onclick = function () {
+      dropper.disabled = true;
+      new window.EyeDropper().open().then(function (result) {
+        picked(result.sRGBHex);
+      }).catch(function (error) {
+        if (error.name !== "AbortError") chip("Color picker: " + error.message);
+      }).finally(function () { dropper.disabled = false; });
+    };
+    wirePicker(el, field, current);
+    placePopover(el, anchor);
+  }
+
+  function hsvToRgb(h, s, v) {
+    var i = Math.floor(h * 6), f = h * 6 - i, p = v * (1 - s), q = v * (1 - f * s), t = v * (1 - (1 - f) * s);
+    var r = [v, q, p, p, t, v][i % 6], g = [t, v, v, q, p, p][i % 6], b = [p, p, t, v, v, q][i % 6];
+    return [Math.round(r * 255), Math.round(g * 255), Math.round(b * 255)];
+  }
+  function toHex(rgb) {
+    return "#" + rgb.map(function (n) { return ("0" + n.toString(16)).slice(-2); }).join("");
+  }
+  function wirePicker(el, field, current) {
+    var hue = 0.08;
+    var m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(current || "");
+    if (m) {
+      var r = parseInt(m[1], 16) / 255, g = parseInt(m[2], 16) / 255, b = parseInt(m[3], 16) / 255;
+      var mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+      if (d !== 0) {
+        hue = (mx === r ? ((g - b) / d + (g < b ? 6 : 0)) : mx === g ? (b - r) / d + 2 : (r - g) / d + 4) / 6;
+      }
+    }
+    var sv = el.querySelector("#sv"), hu = el.querySelector("#hue");
+    function paintHue() {
+      var c = hu.getContext("2d"), grad = c.createLinearGradient(0, 0, hu.width, 0);
+      for (var i = 0; i <= 6; i++) grad.addColorStop(i / 6, toHex(hsvToRgb(i / 6, 1, 1)));
+      c.fillStyle = grad; c.fillRect(0, 0, hu.width, hu.height);
+    }
+    function paintSv() {
+      var c = sv.getContext("2d");
+      c.fillStyle = toHex(hsvToRgb(hue, 1, 1)); c.fillRect(0, 0, sv.width, sv.height);
+      var white = c.createLinearGradient(0, 0, sv.width, 0);
+      white.addColorStop(0, "rgba(255,255,255,1)"); white.addColorStop(1, "rgba(255,255,255,0)");
+      c.fillStyle = white; c.fillRect(0, 0, sv.width, sv.height);
+      var black = c.createLinearGradient(0, 0, 0, sv.height);
+      black.addColorStop(0, "rgba(0,0,0,0)"); black.addColorStop(1, "rgba(0,0,0,1)");
+      c.fillStyle = black; c.fillRect(0, 0, sv.width, sv.height);
+    }
+    paintHue(); paintSv();
+    function track(el2, handler) {
+      el2.onpointerdown = function (e) {
+        el2.setPointerCapture(e.pointerId);
+        var move = function (ev) {
+          var r2 = el2.getBoundingClientRect();
+          handler(Math.max(0, Math.min(1, (ev.clientX - r2.left) / r2.width)),
+                  Math.max(0, Math.min(1, (ev.clientY - r2.top) / r2.height)));
+        };
+        move(e);
+        el2.onpointermove = move;
+        el2.onpointerup = function () { el2.onpointermove = null; el2.onpointerup = null; };
+      };
+    }
+    track(hu, function (x) { hue = x; paintSv(); });
+    track(sv, function (x, y) {
+      var hexv = toHex(hsvToRgb(hue, x, 1 - y));
+      el.querySelector("#hex").value = hexv;
+      applyColor(field, hexv);
+    });
+  }
+
+  // --------------------------------------------------------------- image in
+  // Three ways in, because no one of them is reliable everywhere: the DOM
+  // paste event (which carries nothing for an image-only clipboard on
+  // WebKitGTK/Wayland, and does not fire at all for CF_DIB on Windows —
+  // gotcha 80), the host's own arboard read behind Ctrl+V, and the button.
+  var domPaste = false;
+  window.addEventListener("paste", function (e) {
+    if (clipMode) return;
+    var files = e.clipboardData && e.clipboardData.files;
+    var file = files && files.length ? Array.prototype.slice.call(files).filter(function (f) {
+      return f.type.indexOf("image/") === 0;
+    })[0] : null;
+    if (!file) return;
+    domPaste = true;
+    e.preventDefault();
+    var reader = new FileReader();
+    reader.onload = function () { adopt(String(reader.result), null); };
+    reader.readAsDataURL(file);
+  });
+  function onPasteKey() {
+    domPaste = false;
+    // The paste event lands in the same task as the keydown, so by the time
+    // this runs the latch is authoritative: still false means none came.
+    setTimeout(function () { if (!domPaste) pasteFromHost(); }, 0);
+  }
+  function pasteFromHost() {
+    if (typeof slate.clipboardImage !== "function") {
+      if (!pasteClip()) chip("needs a newer build");
+      return;
+    }
+    chip("reading clipboard…");
+    slate.clipboardImage().then(function (res) {
+      if (res) { adopt(res.dataUrl, res.name); return; }
+      // No picture to paste. An item copied in here is the other thing
+      // Ctrl+V can mean, and it only answers when the OS clipboard did not.
+      if (!pasteClip()) chip("no image on the clipboard");
+    }).catch(function (e) {
+      var msg = String((e && e.message) || e);
+      if (!pasteClip()) chip(msg === "too-large" ? "image is too large (5MB max)" : msg);
+    });
+  }
+
+  // Every paste is its own image ITEM — move it, resize it, stack as many as
+  // you like. `state.json` keeps only the cache name; the bytes are read back
+  // through the bridge when the slate is reopened.
+  function adopt(dataUrl, name) {
+    var el = new Image();
+    el.onload = function () {
+      if (cropping) closeCrop(false);
+      var empty = doc.items.length === 0;
+      // Always at natural size: a screenshot scaled down on the way in is a
+      // screenshot that exports blurred. It lands in the middle of the view,
+      // cascaded so the second paste does not hide the first.
+      var w = el.naturalWidth, h = el.naturalHeight, r = stage.getBoundingClientRect();
+      var n = doc.items.filter(function (i) { return i.kind === "image"; }).length;
+      var off = empty ? 0 : (n % 6) * 28;
+      var cx = (r.width / 2 - view.tx) / view.scale, cy = (r.height / 2 - view.ty) / view.scale;
+      var it = { id: doc.next++, kind: "image", name: name,
+        x: Math.round(cx - w / 2 + off), y: Math.round(cy - h / 2 + off),
+        w: w, h: h, natW: el.naturalWidth, natH: el.naturalHeight };
+      if (name) images[name] = el;
+      doc.items.push(it);
+      sel = it.id;
+      chip(el.naturalWidth + "×" + el.naturalHeight);
+      commit();
+      if (empty) fit();
+      if (!name) {
+        slate.saveImage(dataUrl).then(function (saved) {
+          it.name = saved.name; images[saved.name] = el; save(); draw();
+        }).catch(function () { chip("pasted, but not saved — it will not survive a reload"); });
+      }
+    };
+    el.onerror = function () { chip("could not decode that image"); };
+    el.src = dataUrl;
+  }
+
+  /** Everything on the canvas, with a margin — what Send ships when nothing
+   *  was clipped, and what Fit frames. Null on an empty canvas. */
+  var CONTENT_PAD = 24;
+  function contentBounds() {
+    if (!doc.items.length) return null;
+    var x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity, wide = 0;
+    doc.items.forEach(function (it) {
+      var q = box(it);
+      x1 = Math.min(x1, q.x); y1 = Math.min(y1, q.y);
+      x2 = Math.max(x2, q.x + q.w); y2 = Math.max(y2, q.y + q.h);
+      wide = Math.max(wide, it.strokeW || 0);
+      // An arrow's label rides above the line, outside its box.
+      if (it.kind === "arrow" && it.text) wide = Math.max(wide, (it.size || 14) + 8 + (it.strokeW || 0));
+    });
+    var pad = CONTENT_PAD + wide;
+    return { x: Math.floor(x1 - pad), y: Math.floor(y1 - pad),
+      w: Math.ceil(x2 - x1 + pad * 2), h: Math.ceil(y2 - y1 + pad * 2) };
+  }
+  function fit() {
+    var b = contentBounds() || { x: -400, y: -300, w: 800, h: 600 }, r = stage.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    view.scale = Math.min((r.width - 120) / b.w, (r.height - 120) / b.h, 1);
+    view.tx = (r.width - b.w * view.scale) / 2 - b.x * view.scale;
+    view.ty = (r.height - b.h * view.scale) / 2 - b.y * view.scale;
+    draw(); positionInspector();
+  }
+
+  // -------------------------------------------------------------- image out
+  // One document unit is one PNG pixel, so a pasted screenshot goes out at
+  // its own resolution. Two ceilings bring the scale down: what a canvas can
+  // hold, and the host's 5 MB cap on a saved image — PNG first, then JPEG at
+  // full size, and only then fewer pixels.
+  var MAX_SIDE = 8192, MAX_AREA = 36e6, SAVE_MAX = 4.8e6, MIN_SCALE = 0.2;
+  function renderRegion(r, k) {
+    var off = document.createElement("canvas");
+    off.width = Math.max(1, Math.round(r.w * k));
+    off.height = Math.max(1, Math.round(r.h * k));
+    var c = off.getContext("2d");
+    // The canvas's own colour, so the PNG reads like the screen did.
+    c.fillStyle = token("--bg-window") || "#1b1b1b";
+    c.fillRect(0, 0, off.width, off.height);
+    c.setTransform(k, 0, 0, k, -r.x * k, -r.y * k);
+    for (var i = 0; i < doc.items.length; i++) drawItem(c, doc.items[i]);
+    return off;
+  }
+  function dataBytes(url) { return (url.length - url.indexOf(",") - 1) * 0.75; }
+  function encode(r) {
+    var k = Math.min(1, MAX_SIDE / Math.max(r.w, r.h), Math.sqrt(MAX_AREA / (r.w * r.h)));
+    for (var tries = 0; tries < 4 && k >= MIN_SCALE; tries++) {
+      var cvs = renderRegion(r, k), url = cvs.toDataURL("image/png");
+      var out = { w: cvs.width, h: cvs.height, k: k, jpeg: false };
+      if (dataBytes(url) <= SAVE_MAX) { out.dataUrl = url; return out; }
+      var jpg = cvs.toDataURL("image/jpeg", 0.9);
+      if (dataBytes(jpg) <= SAVE_MAX) { out.dataUrl = jpg; out.jpeg = true; return out; }
+      k *= Math.sqrt(SAVE_MAX / dataBytes(jpg)) * 0.9;
+    }
+    return { error: "too big to send (" + Math.round(r.w) + " × " + Math.round(r.h) + ") — Clip a part of it" };
+  }
+  function sizeNote(out) {
+    var s = out.w + " × " + out.h;
+    if (out.k < 0.999) s += ", scaled to " + Math.round(out.k * 100) + "%";
+    if (out.jpeg) s += ", as JPEG";
+    if (out.k < 0.999 || out.jpeg) s += " to fit 5 MB";
+    return s;
+  }
+
+  // ------------------------------------------------------------------- clip
+  // Clip draws a box anywhere on the canvas: that region becomes an
+  // attachment on the prompt. Send ships attachments
+  // when there are any, and the whole drawing when there are none.
+  function setClipMode(on) {
+    if (on) {
+      if (cropping) closeCrop(false);
+      closeEditor(); closePicker(); closeMenu();
+      sel = null; hover = null;
+    }
+    var was = clipMode;
+    clipMode = on;
+    document.getElementById("wrap").setAttribute("data-clip", String(on));
+    var btn = document.getElementById("clip");
+    btn.setAttribute("aria-pressed", String(on));
+    btn.textContent = on ? "Cancel clip" : "Clip";
+    if (on) {
+      clearTimeout(chipTimer);
+      var el = document.getElementById("hint");
+      el.innerHTML = "<span><b>Clip</b>&nbsp; Drag a box around the part you want to send</span>" +
+        '<kbd>Esc</kbd><button class="chipbtn" id="clipcancel">Cancel</button>';
+      el.style.display = "flex";
+      el.querySelector("#clipcancel").onclick = function () { setClipMode(false); };
+    } else if (was) chip("");
+    draw(); drawInspector();
+  }
+  function finishClip(r) {
+    setClipMode(false);
+    if (r.w * view.scale < 4 || r.h * view.scale < 4) return;
+    var out = encode({ x: Math.floor(r.x), y: Math.floor(r.y), w: Math.ceil(r.w), h: Math.ceil(r.h) });
+    if (out.error) { chip(out.error); return; }
+    var att = { dataUrl: out.dataUrl, w: out.w, h: out.h, path: null };
+    attachments.push(att);
+    drawAttachments();
+    chip("Clip attached  ·  " + sizeNote(out));
+  }
+  function drawAttachments() {
+    var el = document.getElementById("attach");
+    el.innerHTML = "";
+    attachments.forEach(function (a, i) {
+      var wrap = document.createElement("span");
+      wrap.className = "att";
+      wrap.setAttribute("data-tip", a.w + " × " + a.h);
+      var img = document.createElement("img");
+      img.src = a.dataUrl; img.alt = "Clip " + (i + 1);
+      var x = document.createElement("button");
+      x.className = "x"; x.textContent = "×"; x.setAttribute("aria-label", "Remove clip");
+      x.onclick = function () { attachments.splice(attachments.indexOf(a), 1); drawAttachments(); };
+      wrap.appendChild(img); wrap.appendChild(x); el.appendChild(wrap);
+    });
+    el.style.display = attachments.length ? "flex" : "none";
+  }
+
+  function send() {
+    var note = document.getElementById("note"), text = note.value.trim();
+    var jobs, sent = attachments.slice(), info = "";
+    // Every save starts here, synchronously, while the click still counts
+    // as the gesture `saveImage` asks for.
+    if (sent.length) {
+      jobs = sent.map(function (a) {
+        return a.path ? Promise.resolve(a.path)
+          : slate.saveImage(a.dataUrl).then(function (s) { a.path = s.path; return s.path; });
+      });
+    } else {
+      var r = contentBounds();
+      if (!r && !text) { chip("nothing to send"); return; }
+      if (!r) jobs = [];
+      else if (pendingPath) jobs = [Promise.resolve(pendingPath)];
+      else {
+        var out = encode(r);
+        if (out.error) { chip(out.error); return; }
+        info = sizeNote(out);
+        jobs = [slate.saveImage(out.dataUrl).then(function (s) { pendingPath = s.path; return s.path; })];
+      }
+    }
+    chip("saving…");
+    Promise.all(jobs).then(function (paths) {
+      var body = paths.join("\n");
+      return slate.sendToClaude(text && body ? text + "\n\n" + body : text || body, { submit: true });
+    }).then(function (receipt) {
+      if (receipt.status === "accepted") {
+        pendingPath = null; note.value = "";
+        attachments = attachments.filter(function (a) { return sent.indexOf(a) < 0; });
+        drawAttachments();
+        chip(info ? "sent  ·  " + info : "sent");
+      } else chip(receipt.reason || receipt.status);
+    }).catch(function (e) { chip(String((e && e.message) || e)); });
+  }
+
+  function drawLink() {
+    var st = slate.agent.status();
+    var el = document.getElementById("link-state"), btn = document.getElementById("link");
+    if (st.mode === "connected" && st.session) {
+      el.textContent = st.session.alive ? st.session.label : st.session.label + " — unavailable";
+      btn.textContent = "Change…";
+    } else {
+      el.textContent = st.mode === "disconnected" ? "Disconnected" : "";
+      btn.textContent = "Connect to agent…";
+    }
+  }
+
+  // ------------------------------------------------------------------- boot
+  function loadImages() {
+    doc.items.forEach(function (it) {
+      if (it.kind !== "image" || !it.name || images[it.name]) return;
+      slate.readImage(it.name).then(function (r) {
+        var el = new Image();
+        el.onload = function () { images[it.name] = el; draw(); };
+        el.src = r.dataUrl;
+      }).catch(function (e) {
+        // Pruned by the 7-day cache sweep, or over the host's size cap. The
+        // marks are still the user's work, so the drawing stays; only this
+        // picture is gone.
+        chip(String(e && e.message) === "too-large"
+          ? "a pasted image is too large to load (5MB max)"
+          : "a pasted image has expired");
+      });
+    });
+  }
+  function boot() {
+    buildFonts();
+    var st = slate.readState();
+    shapeStyle = (st && st.shapeStyle) || {};
+    var saved = st && st.doc;
+    if (saved && saved.items) {
+      doc = saved;
+      // Written before items: one backdrop picture.
+      if (!doc.frame && saved.image && saved.image.name) {
+        doc.items.unshift({ id: doc.next++, kind: "image", name: saved.image.name,
+          x: 0, y: 0, w: saved.image.w, h: saved.image.h,
+          natW: saved.image.w, natH: saved.image.h });
+      }
+      // The frame was the old edge of the export; the canvas has none now.
+      delete doc.image; delete doc.frame;
+      loadImages();
+    }
+    // The undo baseline was taken on the empty default doc before the
+    // saved one replaced it; without resetting it, the first edit after a
+    // reopen pushes that empty doc, and one Ctrl+Z wipes the drawing.
+    before = snapshot();
+    buildChrome();
+    setTool("select");
+    drawLink();
+    drawInspector();
+    fit();
+  }
+
+  slate.on("visibility", function (v) {
+    visible = v.visible;
+    if (visible) { draw(); positionInspector(); }
+  });
+  slate.on("agent-connection", drawLink);
+  // A palette switch re-declares the tokens; every token-referenced colour
+  // has to be re-resolved, and the swatches redrawn with it.
+  slate.on("preferences", function () { buildFonts(); draw(); drawInspector(); });
+  new ResizeObserver(function () { draw(); positionInspector(); }).observe(stage);
+  boot();
+})();
+</script>

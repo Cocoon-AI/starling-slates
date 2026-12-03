@@ -1,0 +1,135 @@
+{
+  "schemaVersion": 1,
+  "name": "Starling Slates",
+  "repo": "Cocoon-AI/starling-slates",
+  "categories": [
+    {
+      "id": "focus",
+      "label": "Focus"
+    },
+    {
+      "id": "agents",
+      "label": "Agents"
+    },
+    {
+      "id": "dev-tools",
+      "label": "Dev tools"
+    }
+  ],
+  "slates": {
+    "chromium": {
+      "category": "dev-tools",
+      "tags": [
+        "browser",
+        "web"
+      ],
+      "author": {
+        "github": "davekalina",
+        "name": "David Kalina"
+      },
+      "dev": {
+        "files": [
+          "sync.mjs"
+        ]
+      }
+    },
+    "context-inspector": {
+      "category": "agents",
+      "tags": [
+        "context",
+        "skills",
+        "mcp",
+        "claude-code",
+        "codex"
+      ],
+      "author": {
+        "github": "davekalina",
+        "name": "David Kalina"
+      }
+    },
+    "diagram": {
+      "category": "focus",
+      "tags": [
+        "screenshots",
+        "annotation"
+      ],
+      "author": {
+        "github": "davekalina",
+        "name": "David Kalina"
+      },
+      "default": true
+    },
+    "docker": {
+      "category": "dev-tools",
+      "tags": [
+        "docker",
+        "containers",
+        "compose"
+      ],
+      "author": {
+        "github": "crhinehart-sts",
+        "name": "Chris Rhinehart"
+      }
+    },
+    "pomodoro": {
+      "category": "focus",
+      "tags": [
+        "timer",
+        "productivity"
+      ],
+      "author": {
+        "github": "crhinehart-sts",
+        "name": "Chris Rhinehart"
+      }
+    },
+    "todays-wip": {
+      "category": "agents",
+      "tags": [
+        "sessions",
+        "todo"
+      ],
+      "author": {
+        "github": "davekalina",
+        "name": "David Kalina"
+      },
+      "dev": {
+        "files": [
+          "build.mjs",
+          "parts.mjs",
+          "marks.mjs",
+          "ui.css",
+          "ui.js",
+          "sync.mjs"
+        ],
+        "build": "build.mjs"
+      }
+    },
+    "todays-wip-design": {
+      "internal": true,
+      "author": {
+        "github": "davekalina",
+        "name": "David Kalina"
+      },
+      "dev": {
+        "files": [
+          "build.mjs",
+          "sync.mjs",
+          "fonts/inconsolata-latin-400-normal.woff2",
+          "fonts/inconsolata-latin-600-normal.woff2",
+          "fonts/inter-latin-400-normal.woff2",
+          "fonts/inter-latin-500-normal.woff2",
+          "fonts/inter-latin-600-normal.woff2",
+          "fonts/newsreader-latin-400-italic.woff2",
+          "fonts/newsreader-latin-400-normal.woff2",
+          "fonts/newsreader-latin-600-normal.woff2",
+          "fonts/newsreader-latin-700-normal.woff2",
+          "fonts/public-sans-latin-400-normal.woff2",
+          "fonts/public-sans-latin-500-normal.woff2",
+          "fonts/public-sans-latin-600-normal.woff2",
+          "fonts/public-sans-latin-700-normal.woff2"
+        ],
+        "build": "build.mjs"
+      }
+    }
+  }
+}

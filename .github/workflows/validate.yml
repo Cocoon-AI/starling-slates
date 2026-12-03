@@ -1,0 +1,74 @@
+name: validate
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          # The base's history, for the version-bump check.
+          fetch-depth: 0
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      # On a pull request it also checks that every slate whose shipped files
+      # changed has a higher version than on the base.
+      - name: Check the catalog and every slate folder
+        run: |
+          if [ -n "$BASE_SHA" ]; then
+            node scripts/validate.mjs --base "$BASE_SHA"
+          else
+            node scripts/validate.mjs
+          fi
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      - name: Dev builds left the tree clean
+        run: git diff --exit-code
+
+  # One comment per changed slate: its access before → after in the install
+  # sheet's words, a flag on a new or changed program, and the files. It runs
+  # the BASE branch's copy of the script and only reads the pull request's
+  # files with git, so nothing from the pull request runs with this token.
+  access-report:
+    name: access report
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Fetch the pull request's head
+        run: git fetch --no-tags origin "+refs/pull/${PR_NUMBER}/head:refs/remotes/pr/head"
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+      - name: Comment on each changed slate
+        run: |
+          if [ ! -f scripts/pr-report.mjs ]; then
+            echo "The base branch has no scripts/pr-report.mjs yet."
+            exit 0
+          fi
+          node scripts/pr-report.mjs --base "$BASE_SHA" --head "$HEAD_SHA" --post
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GITHUB_TOKEN: ${{ github.token }}

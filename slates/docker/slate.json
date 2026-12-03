@@ -1,0 +1,11 @@
+{
+  "id": "starling.docker",
+  "version": "0.1.0",
+  "apiVersion": 1,
+  "name": "Docker",
+  "description": "Every Docker Compose project and container on this machine; start, stop, read logs, see why one died",
+  "icon": "container",
+  "keepAlive": true,
+  "files": ["docker.mjs"],
+  "backend": { "entry": "docker.mjs", "runtime": "node" }
+}

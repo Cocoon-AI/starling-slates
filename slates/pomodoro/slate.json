@@ -1,0 +1,8 @@
+{
+  "id": "starling.pomodoro",
+  "version": "1.0.2",
+  "name": "Pomodoro",
+  "description": "25/5 focus timer",
+  "icon": "timer",
+  "context": "app"
+}

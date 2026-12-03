@@ -1,0 +1,360 @@
+/* Work in Progress. Colours come from CodeForge's palette tokens (theme.ts), so the
+   slate re-tints with the app; the local names below only alias them. */
+:root{
+  --accent: var(--accent-default, #a2631f);
+  --ok: var(--status-success, #4d7a41);
+  --err: var(--status-error, #b1442d);
+  --warn: var(--status-warn, #8a6410);
+  --info: var(--status-info, #2c5f96);
+  --ink: var(--text-strong, var(--text-primary));
+  --faint: color-mix(in srgb, var(--border-subtle) 55%, transparent);
+  --code-bg: var(--bg-raised);
+  --code-fg: color-mix(in srgb, var(--accent) 65%, var(--text-primary));
+  --note-ink: color-mix(in srgb, var(--warn) 60%, var(--text-primary));
+  --claude: #d97757;
+  --font-prose: Newsreader, Georgia, "Times New Roman", serif;
+  --font-sess: "Public Sans", var(--font-ui, system-ui), sans-serif;
+  --shadow-card: 0 1px 0 rgba(0,0,0,.03), 0 1px 3px rgba(0,0,0,.05);
+  /* Starling (0.236+) gives every slate page margins of its own; .wip has
+     its own gutter and width, so the frame's are turned off. */
+  --cf-page-pad: 0;
+}
+*{box-sizing:border-box}
+html,body{margin:0;overflow-anchor:none}
+body{background:var(--bg-window);color:var(--text-primary);font-family:var(--font-sess);-webkit-font-smoothing:antialiased}
+p,h1,h2,h3,h4{margin:0}
+button{font:inherit;color:inherit}
+.ic{width:14px;height:14px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.ic.claude{color:var(--claude)}
+.sp{flex:1}
+[data-ph]:empty::before{content:attr(data-ph);color:var(--text-muted);font-style:italic}
+.spin{animation:spin 1s linear infinite;transform-origin:50% 50%}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes pulse{50%{opacity:.35}}
+
+.wip{container-type:inline-size;padding:16px 14px 28px;min-height:100vh;display:flex;flex-direction:column;max-width:860px;margin:0 auto}
+
+/* ── Header ── */
+.dh{display:flex;flex-direction:column;gap:12px;padding:2px 2px 16px}
+.dh-top{display:flex;align-items:flex-end;gap:12px}
+.dh-when{flex:1;min-width:0;display:flex;flex-direction:column;gap:5px}
+.dh-rel{font:600 10.5px/1 var(--font-mono);letter-spacing:.14em;text-transform:uppercase;color:var(--accent)}
+.dh-date{font:600 23px/1.1 var(--font-prose);letter-spacing:-.015em;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* Back a day, today, on a day: grouped at the right so repeated clicks stay put. */
+.daynav{display:inline-flex;border:1px solid var(--border-subtle);border-radius:7px;overflow:hidden;flex:none;background:var(--bg-surface)}
+.daynav button{border:0;background:transparent;height:28px;min-width:28px;display:grid;place-items:center;padding:0 8px;color:var(--text-secondary);cursor:pointer;font:600 12px/1 var(--font-sess)}
+.daynav button+button{border-left:1px solid var(--border-subtle)}
+.daynav button:hover:not(:disabled){background:var(--bg-raised);color:var(--ink)}
+.daynav button:disabled{color:var(--text-muted);cursor:default}
+.daynav .ic{width:15px;height:15px}
+.dh-prog{display:flex;align-items:center;gap:12px}
+.bar{flex:1;height:6px;border-radius:3px;background:var(--faint);overflow:hidden}
+.bar i{display:block;height:100%;background:var(--ok);border-radius:3px;transition:width .3s}
+.count{font:500 12.5px/1 var(--font-sess);color:var(--text-secondary);white-space:nowrap}
+.count b{color:var(--ink);font-weight:700}
+.tally{display:flex;gap:14px;flex-wrap:wrap}
+.tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.chips{display:flex;gap:4px}
+.chips button{font:500 12px/1 var(--font-sess);border:1px solid var(--border-subtle);background:transparent;color:var(--text-secondary);padding:6px 10px;border-radius:999px;cursor:pointer}
+.chips button.on{background:var(--ink);border-color:var(--ink);color:var(--bg-surface)}
+.seg{display:inline-flex;border:1px solid var(--border-subtle);border-radius:6px;overflow:hidden;flex:none}
+.seg button{border:0;background:transparent;font:500 12px/1 var(--font-sess);padding:6px 9px;color:var(--text-secondary);cursor:pointer}
+.seg button+button{border-left:1px solid var(--border-subtle)}
+.seg button.on{background:var(--bg-raised);color:var(--ink);font-weight:600}
+.icon-btn{width:28px;height:28px;display:grid;place-items:center;border:1px solid var(--border-subtle);background:transparent;border-radius:6px;color:var(--text-secondary);cursor:pointer;flex:none}
+.icon-btn.on{background:var(--bg-raised);color:var(--ink);border-color:var(--border-strong)}
+.icon-btn .unfold,.all-folded .icon-btn .fold{display:none}
+.all-folded .icon-btn .unfold{display:block}
+.banner{display:flex;align-items:center;gap:10px;font:500 13px/1.4 var(--font-sess);color:var(--text-secondary);background:var(--bg-raised);border-radius:8px;padding:10px 12px;margin-bottom:12px}
+.banner .btn{margin-left:auto}
+
+/* ── Pulldowns: sort, and a card's priority ── */
+.mwrap{position:relative;display:inline-flex;flex:none}
+.menu{position:absolute;top:calc(100% + 4px);left:0;z-index:30;min-width:150px;background:var(--bg-surface);border:1px solid var(--border-strong);border-radius:8px;box-shadow:0 12px 30px rgba(0,0,0,.18);padding:4px;display:flex;flex-direction:column}
+.ca-right .menu{left:auto;right:0}
+.menu button{display:flex;align-items:center;gap:8px;border:0;background:transparent;text-align:left;padding:7px 10px 7px 6px;border-radius:5px;font:500 13px/1.2 var(--font-sess);color:var(--text-primary);cursor:pointer;white-space:nowrap}
+.menu button:hover{background:var(--bg-raised);color:var(--ink)}
+.menu button.on{color:var(--ink);font-weight:600}
+.menu button.clear{color:var(--text-secondary);border-top:1px solid var(--faint);border-radius:0 0 5px 5px;margin-top:3px;padding-top:8px}
+.menu .tick{width:14px;display:grid;place-items:center;color:var(--accent)}
+.menu .tick .ic{width:12px;height:12px;stroke-width:2.6}
+.sort-btn{display:inline-flex;align-items:center;gap:6px;font:500 12px/1 var(--font-sess);border:1px solid var(--border-subtle);background:transparent;color:var(--text-secondary);padding:6px 8px 6px 9px;border-radius:6px;cursor:pointer}
+.sort-btn:hover,.mwrap.open .sort-btn{border-color:var(--border-strong);color:var(--ink)}
+.sort-btn .ic{width:13px;height:13px}
+.sort-btn .chev{width:12px;height:12px;color:var(--text-muted);transition:transform .15s}
+.mwrap.open .sort-btn .chev{transform:rotate(180deg)}
+
+/* ── Priority: P1, P2 or P3 once set, a flag to set it until then ── */
+.prio{display:inline-grid;place-items:center;min-width:24px;height:22px;padding:0 5px;border-radius:6px;font:700 11.5px/1 var(--font-sess);letter-spacing:.02em;border:1px solid transparent;cursor:pointer;--p:var(--text-muted);color:var(--p);background:color-mix(in srgb,var(--p) 13%,transparent)}
+.prio[data-p=high]{--p:var(--err)}
+.prio[data-p=med]{--p:var(--warn)}
+.prio[data-p=low]{--p:var(--info)}
+.prio:hover{border-color:color-mix(in srgb,var(--p) 45%,transparent)}
+.prio.unset{padding:0;background:transparent;border:1px dashed var(--border-strong);color:var(--text-muted);opacity:.55;transition:opacity .15s}
+.prio.unset .ic{width:12px;height:12px}
+.ca:hover .prio.unset,.mwrap.open .prio.unset{opacity:1}
+.prio.unset:hover{border-color:var(--text-secondary);color:var(--ink)}
+.pico{min-width:20px;flex:none;font:700 11.5px/1 var(--font-sess);letter-spacing:.02em;color:var(--text-muted)}
+.pico[data-p=high]{color:var(--err)}
+.pico[data-p=med]{color:var(--warn)}
+.pico[data-p=low]{color:var(--info)}
+
+/* ── State chips ── */
+.state{display:inline-flex;align-items:center;gap:5px;font:600 12px/1 var(--font-sess);white-space:nowrap;color:var(--text-muted)}
+.state[data-s=working]{color:var(--accent)}
+.state[data-s=needs]{color:var(--err)}
+.state[data-s=replied]{color:var(--warn)}
+.state[data-s=closed]{font-weight:500}
+.state .ic{width:12px;height:12px;stroke-width:2.6}
+.state .dot{width:7px;height:7px;border-radius:50%;background:currentColor;flex:none}
+.state[data-s=needs] .dot{animation:pulse 1.6s ease-in-out infinite}
+.state .ring{width:7px;height:7px;border-radius:50%;border:1.5px dashed currentColor;flex:none}
+.state .held{font-weight:500;opacity:.8;margin-left:2px}
+
+
+/* ── The day's list, in groups when sorted by project or priority ── */
+.list{display:flex;flex-direction:column;gap:8px}
+.grp-list{display:flex;flex-direction:column;gap:8px}
+.grp + .grp{margin-top:14px}
+.grp-h{display:flex;align-items:center;gap:8px;font:600 11px/1 var(--font-mono);letter-spacing:.12em;text-transform:uppercase;color:var(--text-muted);margin:0 2px 9px}
+.grp-h .n{font-weight:400;letter-spacing:0}
+.grp-h::after{content:"";flex:1;height:1px;background:var(--faint)}
+.grp-tog{display:inline-flex;align-items:center;gap:8px;border:0;background:none;padding:0;font:inherit;letter-spacing:inherit;text-transform:inherit;color:inherit;cursor:pointer}
+.grp-tog:hover{color:var(--ink)}
+.grp-tog .chev{width:11px;height:11px;margin-right:-2px;transition:transform .15s}
+.grp.shut .grp-tog .chev{transform:rotate(-90deg)}
+.grp.shut .grp-list{display:none}
+.grp.shut .grp-h{margin-bottom:0}
+.empty-day{font:italic 400 15px/1.5 var(--font-prose);color:var(--text-muted);padding:14px 4px 4px}
+.add{display:flex;align-items:center;gap:9px;border:1px dashed var(--border-strong);border-radius:8px;padding:11px 12px;color:var(--text-muted);cursor:text;font:500 14px/1.3 var(--font-sess);margin-top:4px}
+.add-text{flex:1;outline:none;color:var(--ink)}
+.add:focus-within{border-style:solid;border-color:var(--accent);background:var(--bg-surface)}
+[data-text=summary] .ca-reply,[data-text=reply] .ca-sum{display:none}
+
+/* ── Card ── */
+.ca{position:relative;display:grid;grid-template-columns:20px 1fr;gap:0 12px;background:var(--bg-surface);border:1px solid var(--border-subtle);border-radius:8px;padding:14px 14px 12px 14px;box-shadow:var(--shadow-card)}
+.ca::before{content:"";position:absolute;left:-1px;top:12px;bottom:12px;width:3px;border-radius:0 2px 2px 0;background:transparent}
+.ca[data-s=replied]::before{background:var(--warn)}
+.ca[data-s=needs]::before{background:var(--err)}
+.ca[data-s=needs]{border-color:color-mix(in srgb,var(--err) 35%,var(--border-subtle))}
+.ca-gutter{align-self:stretch;margin:-14px -6px -12px -14px;padding:15px 6px 12px 14px;border-radius:8px 0 0 8px;cursor:pointer;transition:background .15s}
+.ca-gutter:hover{background:color-mix(in srgb,var(--text-muted) 9%,transparent)}
+.ca-gutter .ck{display:flex}
+.ck{position:relative;display:inline-flex;cursor:pointer;flex:none}
+.ck input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
+.ck .box{width:20px;height:20px;border-radius:6px;border:1.5px solid var(--border-strong);background:var(--bg-surface);display:grid;place-items:center;transition:background .15s,border-color .15s}
+.ck .box .ic{width:13px;height:13px;stroke-width:3;color:var(--bg-surface);opacity:0}
+.ck:hover .box{border-color:var(--ok)}
+.ck input:checked+.box{background:var(--ok);border-color:var(--ok)}
+.ck input:checked+.box .ic{opacity:1}
+.ca-main{min-width:0;display:flex;flex-direction:column;gap:7px}
+.ca-body{display:flex;flex-direction:column;gap:7px;min-width:0}
+.ca-top{position:relative;display:flex;align-items:baseline;gap:4px;cursor:pointer}
+.ca.todo .ca-top{cursor:default}
+.ca-tools{display:inline-flex;align-items:center;gap:1px;flex:none;align-self:center;opacity:0;transition:opacity .15s}
+.ca-top:hover .ca-tools,.ca-tools:focus-within{opacity:1}
+.ca-tools button{width:22px;height:22px;display:grid;place-items:center;border:0;background:transparent;color:var(--text-muted);border-radius:5px;cursor:pointer}
+.ca-tools button:hover{background:var(--bg-raised);color:var(--ink)}
+.ca-tools .ic{width:12px;height:12px}
+.ca-tools .add-note{display:none}
+.ca:has(.ca-note.empty):not(.noting):not(.folded) .ca-tools .add-note{display:grid}
+.ca.done .ca-tools,.ca.renaming .ca-tools{display:none}
+/* An expanded card's "Do it tomorrow" sits under the agent, at the right. */
+.ca-later{position:absolute;z-index:2;right:1px;top:calc(100% + 3px);width:22px;height:22px;display:grid;place-items:center;border:0;background:transparent;color:var(--text-muted);border-radius:5px;cursor:pointer;opacity:0;transition:opacity .15s}
+.ca-later .ic{width:12px;height:12px}
+.ca-later:hover{background:var(--bg-raised);color:var(--ink)}
+.ca:hover .ca-later,.ca-later:focus-visible{opacity:1}
+.ca.folded .ca-later,.ca.done .ca-later,.ca.renaming .ca-later{display:none}
+.ca:not(.folded) .ca-tools [data-act=later]{display:none}
+.ca:has(.ca-later):not(.folded) .ca-body{padding-right:28px}
+.ca-right{margin-left:auto;padding-left:10px;display:inline-flex;align-items:center;gap:8px;flex:none;align-self:center}
+/* The agent's icon, ringed by its status. */
+.mark{position:relative;width:24px;height:24px;display:grid;place-items:center;flex:none;border-radius:50%}
+.mark .ic{width:13px;height:13px}
+.mark::after{content:"";position:absolute;inset:0;border-radius:50%;border:2px solid transparent}
+.mark[data-s=working]::after{border-color:color-mix(in srgb,var(--accent) 22%,transparent);border-top-color:var(--accent);animation:spin 1s linear infinite}
+.mark .badge{position:absolute;right:0;bottom:0;width:10px;height:10px;border-radius:50%;background:var(--ok);display:grid;place-items:center;box-shadow:0 0 0 2px var(--bg-surface)}
+.mark .badge .ic{width:7px;height:7px;stroke-width:3.8;color:var(--bg-surface)}
+.mark[data-s=needs]::after{border-color:var(--err);animation:pulse 1.6s ease-in-out infinite}
+.ca-branch{display:flex;min-width:0}
+.hide-branches .ca-branch{display:none}
+.ca-head{font:600 17px/1.25 var(--font-prose);color:var(--ink);letter-spacing:-.005em;min-width:0;overflow-wrap:anywhere}
+/* A session's title: its project, then its name, in a column every card shares. */
+.ca:not(.todo) .ca-head{flex:1;display:grid;grid-template-columns:var(--projcol,auto) 1fr;column-gap:.45em;align-items:baseline}
+.ca-head .ca-title{grid-column:2}
+.ca-proj{color:var(--text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ca-title{outline:none}
+.ca-title[contenteditable]{cursor:text;box-shadow:0 1.5px 0 var(--accent)}
+.br{font:600 12px/1 var(--font-mono);color:var(--code-fg);background:var(--code-bg);padding:3px 6px;border-radius:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.ca-sum{font:500 13.5px/1.45 var(--font-sess);color:var(--text-primary)}
+.ca-reply{font:400 13.5px/1.45 var(--font-sess);color:var(--text-secondary);border-left:2px solid var(--border-subtle);padding-left:9px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.quiet{color:var(--text-muted);font-style:italic}
+.ca-note{display:flex;gap:7px;align-items:baseline;margin:3px -6px 0;padding:8px 6px 4px;border-top:1px dashed var(--border-subtle);border-radius:0 0 6px 6px;font:italic 400 15px/1.35 var(--font-prose);color:var(--note-ink);cursor:text;transition:background .15s}
+.ca-note:hover{background:color-mix(in srgb,var(--warn) 7%,transparent)}
+.ca-note:focus-within{background:color-mix(in srgb,var(--warn) 10%,transparent)}
+.ca-note .ic{width:12px;height:12px;color:var(--text-muted);transform:translateY(1px)}
+.note-text{flex:1;outline:none;white-space:pre-wrap;min-width:40px}
+.ca-note.empty{display:none}
+.ca.noting .ca-note{display:flex}
+.start{align-self:flex-start;display:inline-flex;align-items:center;gap:7px;font:600 12.5px/1 var(--font-sess);border:1px solid var(--border-strong);background:var(--bg-window);border-radius:6px;padding:8px 12px 8px 10px;cursor:pointer;color:var(--ink)}
+.start .ic{width:11px;height:11px;fill:currentColor;stroke-width:1.5}
+.start:hover{border-color:var(--accent)}
+.ca-acts{flex-direction:row;flex-wrap:wrap;align-items:center;gap:6px}
+.ca-acts{position:relative} /* .ca-later, under the flag, is z-index 2 so this row doesn't cover it */
+.start.alt{background:transparent;color:var(--text-secondary);font-weight:500}
+.start.alt:hover,.mwrap.open .start.alt{color:var(--ink);border-color:var(--border-strong)}
+.start.alt .ic{fill:none;stroke-width:2;width:13px;height:13px}
+/* The session picker hangs from the card's action row, so it has the card's width to use. */
+.mwrap.link{position:static}
+.link-pop{left:0;right:auto;width:min(380px,100%);gap:4px}
+.link-pop .field{margin-bottom:2px}
+.llist{max-height:260px;overflow:auto;display:flex;flex-direction:column}
+.menu .lrow{padding:7px 8px;gap:9px}
+.lrow > .ic{width:14px;height:14px}
+.lname{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.lname b{font:600 13px/1.2 var(--font-sess);color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lname small{font:500 11.5px/1.2 var(--font-sess);color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lon{font:600 10.5px/1 var(--font-sess);color:var(--text-muted);border:1px solid var(--border-subtle);border-radius:999px;padding:3px 7px;flex:none}
+.carried{font:500 12px/1 var(--font-sess);color:var(--text-muted);padding-left:4px}
+.pending{font:500 12.5px/1.4 var(--font-sess);color:var(--info);display:flex;align-items:center;gap:8px}
+.pending button{font:600 12px/1 var(--font-sess);border:0;background:none;color:var(--text-muted);text-decoration:underline;cursor:pointer;padding:0}
+.ca.folded{padding-top:10px;padding-bottom:10px}
+/* Folded is one row: no body, and no note unless you are writing one. */
+.ca.folded .ca-body,.ca.folded:not(.noting) .ca-note{display:none}
+.ca.folded .ca-note{border:0;margin-top:0;padding-top:2px;font-size:14px}
+.ca.folded .ca-head{font-size:15.5px}
+.ca.folded .ca-top{align-items:center}
+.ca.folded .ca-gutter,.ca.done .ca-gutter{margin-top:-10px;margin-bottom:-10px;padding-top:11px;padding-bottom:10px}
+.ca.done{background:transparent;box-shadow:none;border-style:dashed;padding:10px 10px 10px 14px}
+.ca.done::before{background:transparent}
+.ca.done .ca-main{gap:4px}
+.ca.done .ca-head{font-size:15.5px;color:var(--text-muted)}
+.ca.done .ca-title{text-decoration:line-through;text-decoration-thickness:1.5px;text-decoration-color:var(--text-muted)}
+.ca.done .ca-body,.ca.done .ca-right .mwrap{display:none}
+/* A done card still says where it came from: project and agent, quieter. */
+.ca.done .ca-proj{color:var(--text-muted)}
+.ca.done .mark{opacity:.75}
+.ca.done .ca-note{border:0;padding-top:2px;margin-top:0;font-size:14px;opacity:.85}
+.ca.done .ca-note.empty{display:none}
+/* With the clock on: how long since you last messaged the session. */
+.ca-since{font:500 12px/1 var(--font-sess);color:var(--text-muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+/* A session whose tab is closed in Starling: an italic title and a Closed chip. */
+.closed-chip{display:inline-block;font:600 9.5px/1 var(--font-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--text-muted);border:1px solid var(--border-strong);border-radius:4px;padding:3px 5px 2px;white-space:nowrap}
+.ca.closed .ca-title{font-style:italic}
+.ca.closed .mark{opacity:.6}
+/* The card you last clicked. */
+.ca.sel{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent),var(--shadow-card);background:color-mix(in srgb,var(--accent) 6%,var(--bg-surface))}
+/* A card whose session just changed elsewhere in Starling flashes once. */
+.ca.flash{animation:flash 1.6s ease-out}
+@keyframes flash{0%,25%{box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 55%,transparent),var(--shadow-card);background:color-mix(in srgb,var(--accent) 8%,var(--bg-surface))}100%{box-shadow:var(--shadow-card)}}
+.ca.carried-on .ca-right.on{display:inline-flex;font:500 12px/1 var(--font-sess);color:var(--text-muted);white-space:nowrap}
+.fwd{width:20px;height:20px;border-radius:6px;border:1.5px dashed var(--border-strong);display:grid;place-items:center;color:var(--text-muted)}
+.fwd .ic{width:12px;height:12px;stroke-width:2.6}
+
+
+/* ── Start an agent: project, worktree, agent, model, prompt ── */
+.scrim{position:fixed;inset:0;background:color-mix(in srgb,var(--bg-window) 70%,transparent);display:flex;align-items:flex-start;justify-content:center;padding:32px 14px;z-index:50;overflow:auto}
+.scrim[hidden]{display:none}
+.dlg{width:min(440px,100%);background:var(--bg-surface);border:1px solid var(--border-strong);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.18);padding:18px 18px 14px;display:flex;flex-direction:column;gap:14px}
+.dlg h3{font:600 21px/1.2 var(--font-prose);color:var(--ink)}
+.dlg-for{font:400 13px/1.4 var(--font-sess);color:var(--text-secondary);margin-top:-8px}
+.dlg-for b{color:var(--ink);font-weight:600}
+.dlg h5{font:600 10.5px/1 var(--font-mono);letter-spacing:.12em;text-transform:uppercase;color:var(--text-muted);margin:0 0 1px}
+.dsec{position:relative;display:flex;flex-direction:column;gap:6px}
+.pick{display:grid;gap:6px;grid-template-columns:1fr 1fr}
+.pick-3{grid-template-columns:repeat(3,1fr)}
+.pick button{display:flex;flex-direction:column;align-items:flex-start;gap:3px;text-align:left;border:1px solid var(--border-subtle);background:var(--bg-window);border-radius:7px;padding:8px 10px;cursor:pointer;min-width:0}
+.pick button b{font:600 13px/1.2 var(--font-sess);color:var(--ink);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pick button small{font:500 11px/1.2 var(--font-mono);color:var(--text-muted);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pick button.withic{display:grid;grid-template-columns:auto 1fr;gap:2px 7px;align-items:center}
+.pick button.withic small{grid-column:2}
+.pick button.ghost{border-style:dashed}
+.pick button.ghost .ic{color:var(--text-secondary)}
+.pick button.combo-card{position:relative;padding-right:28px}
+.pick button.combo-card::after{content:"";position:absolute;right:12px;top:50%;width:6px;height:6px;border-right:1.5px solid var(--text-muted);border-bottom:1.5px solid var(--text-muted);transform:translateY(-75%) rotate(45deg)}
+.pick button.on{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);background:color-mix(in srgb,var(--accent) 6%,var(--bg-surface))}
+.pick button.on.ghost{border-style:solid}
+.pick button:disabled{opacity:.5;cursor:default}
+.prow.agent-row{flex-direction:row;align-items:center;gap:9px}
+.prow.agent-row span{display:flex;flex-direction:column;gap:2px;min-width:0}
+.prow:disabled{opacity:.5;cursor:default}
+.none .ic{flex:none}
+.pick button.combo-card.on:not([data-pop=agents])::after,.pick button.combo-card.open::after{transform:translateY(-25%) rotate(-135deg)}
+.flabel{font:500 12px/1 var(--font-sess);color:var(--text-secondary);margin-top:4px}
+.field{display:flex;align-items:center;gap:8px;border:1px solid var(--border-subtle);border-radius:7px;padding:8px 10px;background:var(--bg-window);cursor:text;min-width:0}
+.field .ic{width:13px;height:13px;color:var(--text-muted)}
+.field > span{flex:1;min-width:0;outline:none;font:400 13.5px/1.3 var(--font-sess);color:var(--ink);white-space:nowrap;overflow:hidden}
+.field.mono > span{font:600 12.5px/1.3 var(--font-mono);color:var(--code-fg)}
+.field:focus-within{border-color:var(--accent)}
+.combo{position:relative}
+.combo-btn{display:flex;align-items:center;gap:8px;width:100%;text-align:left;border:1px solid var(--border-subtle);border-radius:7px;background:var(--bg-window);padding:8px 10px;cursor:pointer;min-width:0}
+.combo-btn:hover{border-color:var(--border-strong)}
+.combo-btn.open{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.combo-btn .cv{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.combo-btn .cv.mono{flex-direction:row;align-items:baseline;gap:8px}
+.combo-btn .cv b{font:600 13px/1.2 var(--font-sess);color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.combo-btn .cv.mono b{font:600 12.5px/1.2 var(--font-mono);color:var(--code-fg)}
+.combo-btn .cv small{font:500 11px/1.2 var(--font-mono);color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.combo-btn .chev{width:14px;height:14px;color:var(--text-muted);transition:transform .15s}
+.combo-btn.open .chev{transform:rotate(180deg)}
+.pop{position:absolute;left:0;right:0;top:100%;margin-top:4px;z-index:20;background:var(--bg-surface);border:1px solid var(--border-strong);border-radius:8px;box-shadow:0 12px 30px rgba(0,0,0,.18);padding:4px;display:flex;flex-direction:column;gap:4px}
+.plist{max-height:220px;overflow:auto;display:flex;flex-direction:column}
+.prow{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;border:0;background:transparent;text-align:left;padding:7px 10px;border-radius:6px;cursor:pointer;min-width:0}
+.prow:hover{background:var(--bg-raised)}
+.prow.on{background:color-mix(in srgb,var(--accent) 10%,transparent)}
+.prow b{font:600 13px/1.2 var(--font-sess);color:var(--ink);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.prow.mono b{font:600 12.5px/1.2 var(--font-mono);color:var(--code-fg)}
+.prow small{font:500 11px/1.2 var(--font-mono);color:var(--text-muted);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.preview{display:flex;align-items:center;gap:6px;font:400 12px/1.5 var(--font-sess);color:var(--text-secondary);min-width:0;margin:0}
+.preview .ic{width:12px;height:12px;flex:none}
+.preview span{flex:none}
+.preview code{font:600 11.5px/1.3 var(--font-mono);color:var(--code-fg);background:var(--code-bg);padding:2px 5px;border-radius:4px;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.none{display:flex;align-items:center;gap:6px;font:italic 400 12.5px/1.4 var(--font-sess);color:var(--text-muted);padding:6px 10px;margin:0}
+.none .ic{width:12px;height:12px}
+.prompt{min-height:78px;border:1px solid var(--border-subtle);border-radius:7px;padding:9px 10px;font:400 13.5px/1.45 var(--font-sess);color:var(--ink);background:var(--bg-window);white-space:pre-wrap;outline:none;cursor:text}
+.prompt:focus{border-color:var(--accent)}
+.next{font:400 12.5px/1.5 var(--font-sess);color:var(--text-secondary);background:var(--bg-raised);border-radius:7px;padding:9px 11px;margin:0}
+.next b{color:var(--text-primary);font-weight:600}
+.next .ic{width:13px;height:13px;color:var(--warn);vertical-align:-2px;margin-right:2px}
+.dlg-foot{display:flex;align-items:center;gap:8px}
+.dlg-form{display:flex;flex-direction:column;gap:14px}
+.dlg-form[inert]{opacity:.6}
+.dlg-err{display:flex;gap:7px;align-items:baseline;font:500 12.5px/1.45 var(--font-sess);color:var(--err);margin:-4px 0 0}
+.dlg-err .ic{width:13px;height:13px;flex:none;transform:translateY(2px)}
+.dlg-foot{justify-content:flex-end}
+/* The model list opens under the agents when you click one, and folds away once you pick. */
+.models{overflow:hidden}
+.models.grow{animation:models-grow .22s ease-out}
+.models.shrink{animation:models-shrink .17s ease-in forwards}
+@keyframes models-grow{from{max-height:0;opacity:0;margin-top:-14px}to{max-height:640px;opacity:1;margin-top:0}}
+@keyframes models-shrink{from{max-height:640px;opacity:1;margin-top:0}to{max-height:0;opacity:0;margin-top:-14px}}
+.btn{display:inline-flex;align-items:center;gap:6px;font:600 12.5px/1 var(--font-sess);border-radius:6px;padding:8px 12px;border:1px solid var(--border-subtle);background:transparent;cursor:pointer;color:var(--text-primary);white-space:nowrap}
+.btn.primary{background:var(--ink);border-color:var(--ink);color:var(--bg-surface)}
+.btn:disabled{opacity:.45;cursor:default}
+.btn .ic{width:10px;height:10px;fill:currentColor;stroke-width:1.5}
+.btn .ic.spin{width:12px;height:12px;fill:none;stroke-width:2.5}
+
+/* ── A narrow slate: a phone, or a slate docked thin ──
+   The project sits above the title instead of in a column beside it. No
+   hover on a phone, so a card's tools show on the card you tapped, on the
+   project's line (a to-do's, beside its title), so the card doesn't grow. */
+@container (max-width: 520px) {
+  .dh-date{font-size:20px}
+  .ca{gap:0 10px;padding:12px 12px 10px}
+  .ca-gutter{margin:-12px -5px -10px -12px;padding:13px 5px 10px 12px}
+  .ca-top{display:grid;grid-template-columns:minmax(0,1fr) auto auto;grid-template-areas:"proj tools right" "title title right";align-items:center;column-gap:6px;row-gap:3px}
+  .ca.todo .ca-top{grid-template-areas:"title tools right"}
+  .ca.todo .ca-head{grid-area:title}
+  .ca-head{font-size:16px}
+  .ca:not(.todo) .ca-head{display:contents}
+  .ca-proj{grid-area:proj;align-self:center;font:600 10.5px/1.2 var(--font-mono);letter-spacing:.1em;text-transform:uppercase;color:var(--text-muted)}
+  .ca-head .ca-title{grid-area:title}
+  .ca-right{grid-area:right;align-self:start;gap:6px;padding-left:8px}
+  .prio.unset{display:none}
+  .ca-tools{grid-area:tools;display:none;gap:3px;opacity:1}
+  .ca.sel:not(.done):not(.renaming) .ca-tools{display:inline-flex}
+  .ca-tools button{width:26px;height:24px;border:1px solid var(--border-subtle)}
+  .ca.sel .ca-later{opacity:1}
+  .ca:has(.ca-later):not(.folded) .ca-body{padding-right:0}
+  .ca.sel:has(.ca-later):not(.folded) .ca-body{padding-right:28px}
+}

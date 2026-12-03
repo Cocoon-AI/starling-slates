@@ -1,0 +1,8 @@
+{
+  "id": "starling.diagram",
+  "version": "1.1.0",
+  "apiVersion": 2,
+  "name": "Diagram",
+  "description": "Paste a screenshot, mark it up, send it to an agent",
+  "icon": "pencil"
+}

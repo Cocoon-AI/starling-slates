@@ -1,0 +1,298 @@
+<title>Pomodoro</title>
+<div class="cf-stack" style="--gap:11px;max-width:470px;margin:0 auto;align-items:stretch">
+
+  <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+    <div class="cf-row" id="pomo-modes" style="--gap:6px;flex:0 1 auto">
+      <button class="cf-btn cf-soft" id="pomo-m-focus" onclick="pomo.setMode('focus')">focus</button>
+      <button class="cf-btn cf-soft" id="pomo-m-short" onclick="pomo.setMode('short')">short</button>
+      <button class="cf-btn cf-soft" id="pomo-m-long"  onclick="pomo.setMode('long')">long</button>
+    </div>
+    <span style="flex:1 1 auto"></span>
+    <div class="cf-row" style="--gap:6px;flex:0 0 auto">
+      <button class="cf-btn cf-soft" data-status="muted" onclick="pomo.bump(-1)"
+              title="shorter" aria-label="shorter">&minus;</button>
+      <span class="cf-mono cf-strong" id="pomo-len"
+            style="min-width:3.2em;text-align:center">25m</span>
+      <button class="cf-btn cf-soft" data-status="muted" onclick="pomo.bump(1)"
+              title="longer" aria-label="longer">+</button>
+    </div>
+  </div>
+
+  <div style="display:flex;align-items:center;justify-content:center;gap:20px">
+    <div style="text-align:right;line-height:1">
+      <div class="cf-mono cf-strong" id="pomo-clock"
+           style="font-size:3.1rem;letter-spacing:.01em">25:00</div>
+      <div class="cf-muted" id="pomo-caption" style="font-size:.85rem;margin-top:.3rem">paused</div>
+    </div>
+    <div class="cf-row" id="pomo-controls" style="--gap:10px;flex:0 0 auto">
+      <button class="cf-btn cf-soft" id="pomo-reset" data-status="muted" onclick="pomo.reset()"
+              title="reset" aria-label="reset" style="padding:.5rem .7rem;line-height:0">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 11a9 9 0 1 1 2.6 6.4"/><path d="M3 4v7h7"/>
+        </svg>
+      </button>
+      <button class="cf-btn" id="pomo-toggle" data-status="info" onclick="pomo.toggle()"
+              title="start" aria-label="start" style="padding:.7rem 1.1rem;line-height:0">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path d="M8 5.2v13.6a1 1 0 0 0 1.53.85l10.6-6.8a1 1 0 0 0 0-1.7L9.53 4.35A1 1 0 0 0 8 5.2z"/>
+        </svg>
+      </button>
+      <button class="cf-btn cf-soft" id="pomo-skip" data-status="muted" onclick="pomo.skip()"
+              title="skip to next phase" aria-label="skip to next phase"
+              style="padding:.5rem .7rem;line-height:0">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path d="M5 5.6v12.8a1 1 0 0 0 1.54.84l9.6-6.4a1 1 0 0 0 0-1.68l-9.6-6.4A1 1 0 0 0 5 5.6z"/>
+          <rect x="17.6" y="5" width="2.4" height="14" rx="1.2"/>
+        </svg>
+      </button>
+    </div>
+  </div>
+
+  <div style="display:flex;align-items:center;gap:10px;width:100%">
+    <span aria-hidden="true" style="flex:0 0 2.6em"></span>
+    <div class="cf-bar" id="pomo-bar" style="--v:0%;--h:7px;flex:1 1 auto;min-width:0"
+         data-status="info"></div>
+    <span class="cf-bar-value" id="pomo-bar-value"
+          style="flex:0 0 2.6em;text-align:left">0%</span>
+  </div>
+
+  <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;font-size:.85rem">
+    <span class="cf-row" style="--gap:5px">
+      <span class="cf-dot" data-status="success"></span>
+      <b class="cf-mono cf-strong" id="pomo-done">0</b>
+      <span class="cf-muted">done</span>
+    </span>
+    <span class="cf-row" style="--gap:5px">
+      <span class="cf-dot" data-status="info"></span>
+      <b class="cf-mono cf-strong" id="pomo-cycle">0/4</b>
+      <span class="cf-muted">to long</span>
+    </span>
+    <span class="cf-row" style="--gap:5px">
+      <span class="cf-dot" data-status="muted"></span>
+      <b class="cf-mono cf-strong" id="pomo-focus">0m</b>
+      <span class="cf-muted">focused</span>
+    </span>
+    <span style="flex:1 1 auto"></span>
+    <button class="cf-btn cf-soft" id="pomo-auto" data-status="muted"
+            onclick="pomo.toggleAuto()" style="padding:.3rem .6rem">auto</button>
+    <button class="cf-btn cf-soft" id="pomo-sound" data-status="muted"
+            onclick="pomo.toggleSound()" style="padding:.3rem .6rem">sound</button>
+  </div>
+</div>
+<script>
+(function () {
+  var DEF = { focus: 25 * 60, short: 5 * 60, long: 15 * 60 };
+  var LABEL = { focus: 'focus', short: 'short break', long: 'long break' };
+  var STATUS = { focus: 'info', short: 'success', long: 'warn' };
+  var LONG_EVERY = 4;
+  var SVG = 'width="30" height="30" viewBox="0 0 24 24" aria-hidden="true"';
+  var ICON = {
+    play: '<svg ' + SVG + ' fill="currentColor"><path d="M8 5.2v13.6a1 1 0 0 0 1.53.85l10.6-6.8a1 1 0 0 0 0-1.7L9.53 4.35A1 1 0 0 0 8 5.2z"/></svg>',
+    pause: '<svg ' + SVG + ' fill="currentColor"><rect x="6" y="4.5" width="4.2" height="15" rx="1.6"/><rect x="13.8" y="4.5" width="4.2" height="15" rx="1.6"/></svg>'
+  };
+
+  var s = {
+    mode: 'focus', running: false, endAt: null, remain: DEF.focus,
+    durations: { focus: DEF.focus, short: DEF.short, long: DEF.long },
+    completed: 0, sinceLong: 0, focusedSeconds: 0,
+    auto: true, sound: true
+  };
+
+  // Also what an external write applies: the host fires slate:state when
+  // this slate's other frame (the same global slate open in another
+  // project) wrote the state, and a stopwatch that only read at boot would
+  // show that project's timer stopped.
+  function adopt(p, boot) {
+    if (!p || typeof p !== 'object') return;
+    for (var k in s) if (p[k] !== undefined && p[k] !== null) s[k] = p[k];
+    for (var m in DEF) if (!s.durations[m]) s.durations[m] = DEF[m];
+    if (s.running && s.endAt) {
+      // a run that was live when the slate closed keeps ticking against the wall clock
+      s.remain = Math.round((s.endAt - Date.now()) / 1000);
+      // ...and one that ran out while it was closed is simply over: nobody
+      // was here to finish it. Live, an expired run is finish()'s to end —
+      // a write echoing back a moment before the deadline must not stop it.
+      if (boot && s.remain <= 0) { s.running = false; s.endAt = null; s.remain = 0; }
+    } else { s.running = false; s.endAt = null; }
+    if (!s.running && !(s.remain > 0)) s.remain = s.durations[s.mode];
+  }
+  try { adopt(((window.slate && slate.readState()) || {}).pomo, true); } catch (e) {}
+
+  var saveAt = 0;
+  function save(force) {
+    var now = Date.now();
+    if (!force && now - saveAt < 5000) return;
+    saveAt = now;
+    try { slate.writeState('pomo', s); } catch (e) {}
+  }
+
+  function el(id) { return document.getElementById(id); }
+  function mmss(n) {
+    n = Math.max(0, Math.round(n));
+    var m = Math.floor(n / 60), r = n % 60;
+    return (m < 10 ? '0' : '') + m + ':' + (r < 10 ? '0' : '') + r;
+  }
+
+  function remaining() {
+    if (s.running && s.endAt) return (s.endAt - Date.now()) / 1000;
+    return s.remain;
+  }
+
+  var lastTitle = '';
+  function paint() {
+    var left = remaining(), total = s.durations[s.mode] || 1;
+    var clock = el('pomo-clock');
+    if (!clock) return;
+    clock.textContent = mmss(left);
+
+    var cap = el('pomo-caption');
+    if (cap) cap.textContent = s.running ? LABEL[s.mode] : (left <= 0 ? 'done' : 'paused · ' + LABEL[s.mode]);
+
+    var pct = Math.min(100, Math.max(0, (1 - Math.max(0, left) / total) * 100));
+    var bar = el('pomo-bar');
+    if (bar) { bar.style.setProperty('--v', pct.toFixed(1) + '%'); bar.setAttribute('data-status', STATUS[s.mode]); }
+    var bv = el('pomo-bar-value');
+    if (bv) bv.textContent = Math.round(pct) + '%';
+
+    var tg = el('pomo-toggle');
+    if (tg) {
+      var want = s.running ? 'pause' : 'play';
+      if (tg.getAttribute('data-icon') !== want) {
+        tg.setAttribute('data-icon', want);
+        tg.innerHTML = want === 'pause' ? ICON.pause : ICON.play;
+      }
+      var verb = s.running ? 'pause' : (Math.abs(left - total) < 1 ? 'start' : 'resume');
+      tg.setAttribute('title', verb);
+      tg.setAttribute('aria-label', verb);
+      tg.setAttribute('data-status', s.running ? 'warn' : 'info');
+    }
+
+    ['focus', 'short', 'long'].forEach(function (m) {
+      var b = el('pomo-m-' + m);
+      if (!b) return;
+      if (m === s.mode) { b.classList.remove('cf-soft'); b.setAttribute('data-status', STATUS[m]); }
+      else { b.classList.add('cf-soft'); b.setAttribute('data-status', 'muted'); }
+    });
+
+    var len = el('pomo-len');
+    if (len) len.textContent = Math.round(s.durations[s.mode] / 60) + 'm';
+
+    var d = el('pomo-done'); if (d) d.textContent = s.completed;
+    var c = el('pomo-cycle'); if (c) c.textContent = (s.sinceLong % LONG_EVERY) + '/' + LONG_EVERY;
+    var f = el('pomo-focus');
+    if (f) {
+      var mins = Math.round(s.focusedSeconds / 60);
+      f.textContent = mins >= 60 ? (Math.floor(mins / 60) + 'h' + (mins % 60 ? (mins % 60) + 'm' : '')) : mins + 'm';
+    }
+
+    var a = el('pomo-auto');
+    if (a) { a.setAttribute('data-status', s.auto ? 'success' : 'muted'); a.setAttribute('title', 'auto-advance ' + (s.auto ? 'on' : 'off')); a.classList.toggle('cf-soft', !s.auto); }
+    var sn = el('pomo-sound');
+    if (sn) { sn.setAttribute('data-status', s.sound ? 'success' : 'muted'); sn.setAttribute('title', 'chime ' + (s.sound ? 'on' : 'off')); sn.classList.toggle('cf-soft', !s.sound); }
+
+    // the tab is named from the static <title>; a live one needs the verb
+    var title = mmss(left) + ' · ' + LABEL[s.mode];
+    if (title !== lastTitle) { lastTitle = title; try { slate.setTitle(title); } catch (e) {} }
+  }
+
+  // Drawing runs only while someone can see the slate; the deadline is a
+  // one-shot timeout so the chime still fires from a hidden tab — but only
+  // from the PRIMARY frame: a global slate is open once per project and
+  // every frame shares this state, so all of them arming would chime once
+  // per project. The others just mirror what the primary writes.
+  var tick = null, deadline = null;
+  var visible = true, primary = true, dead = false;
+  // a rewrite of the document re-runs this script; the previous run's
+  // timers would keep painting and would fire finish() twice
+  if (window.__cfPomoStop) window.__cfPomoStop();
+  window.__cfPomoStop = function () { dead = true; clearInterval(tick); clearTimeout(deadline); tick = deadline = null; };
+  function arm() {
+    clearTimeout(deadline); deadline = null;
+    if (primary && s.running && s.endAt) deadline = setTimeout(finish, Math.max(0, s.endAt - Date.now()));
+  }
+  function sync() {
+    if (dead) return;
+    if (visible && s.running) {
+      if (!tick) tick = setInterval(function () { paint(); save(false); }, 250);
+    } else {
+      clearInterval(tick); tick = null;
+    }
+    arm();
+    paint();
+  }
+  window.addEventListener('slate:visibility', function (e) {
+    visible = !!(e.detail && e.detail.visible);
+    primary = !(e.detail && e.detail.primary === false);
+    sync();
+  });
+  // Our own writes echo back through here too; adopting them is a no-op.
+  window.addEventListener('slate:state', function (e) {
+    if (dead) return;
+    adopt(e.detail && e.detail.pomo, false);
+    sync();
+  });
+
+  function load(mode, run) {
+    s.mode = mode;
+    s.remain = s.durations[mode];
+    s.running = !!run;
+    s.endAt = s.running ? Date.now() + s.remain * 1000 : null;
+    sync(); save(true);
+  }
+
+  function finish() {
+    var was = s.mode;
+    s.running = false; s.endAt = null; s.remain = 0;
+    if (was === 'focus') {
+      s.completed++; s.sinceLong++;
+      s.focusedSeconds += s.durations.focus;
+    }
+    // the host plays the chime and raises the OS toast, so it is heard
+    // with the app behind another window (and never touches webview audio)
+    try {
+      slate.notify(was === 'focus' ? 'Pomodoro done' : 'Break over',
+        { body: was === 'focus' ? 'Take a break.' : 'Back to focus.', os: true, sound: s.sound });
+    } catch (e) {}
+
+    var next = was === 'focus'
+      ? (s.sinceLong % LONG_EVERY === 0 ? 'long' : 'short')
+      : 'focus';
+    load(next, s.auto);
+  }
+
+  window.pomo = {
+    toggle: function () {
+      if (s.running) {
+        s.remain = Math.max(0, remaining());
+        s.running = false; s.endAt = null;
+      } else {
+        if (s.remain <= 0) s.remain = s.durations[s.mode];
+        s.running = true; s.endAt = Date.now() + s.remain * 1000;
+      }
+      sync(); save(true);
+    },
+    setMode: function (m) {
+      if (!s.durations[m]) return;
+      if (m === s.mode && !s.running) return;
+      load(m, false);
+    },
+    reset: function () {
+      load(s.mode, false);
+    },
+    skip: function () { finish(); },
+    bump: function (delta) {
+      var mins = Math.round(s.durations[s.mode] / 60) + delta;
+      mins = Math.min(120, Math.max(1, mins));
+      s.durations[s.mode] = mins * 60;
+      if (!s.running) { s.remain = s.durations[s.mode]; s.endAt = null; }
+      paint(); save(true);
+    },
+    toggleAuto: function () { s.auto = !s.auto; paint(); save(true); },
+    toggleSound: function () { s.sound = !s.sound; paint(); save(true); },
+    stats: function () { return JSON.parse(JSON.stringify(s)); }
+  };
+
+  sync();
+})();
+</script>

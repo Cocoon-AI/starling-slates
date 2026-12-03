@@ -1,0 +1,1160 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<title>Docker</title>
+<style>
+  /* Reserve the scrollbar's width up front so expanding a project (or a
+     log tail) that tips the list into scrolling doesn't shift every row. */
+  html { scrollbar-gutter: stable; }
+  html, body { margin: 0; background: transparent; color: var(--text-primary); font-family: var(--font-ui); user-select: none; -webkit-user-select: none; }
+  .dk { display: flex; flex-direction: column; min-width: 0; container: dk / inline-size; padding-bottom: 12px; }
+
+  /* ── header ── */
+  .dk-header { display: flex; align-items: center; gap: 10px; padding: 12px 14px 4px; font-size: 13.5px; }
+  .dk-summary { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; color: var(--text-secondary); font-size: 12.5px; white-space: nowrap; overflow: hidden; }
+  .dk-summary b { font-weight: 600; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+  .dk-badge { --c: var(--text-secondary); flex: none; font-size: 11.5px; font-weight: 500; line-height: 19px; padding: 0 8px; border-radius: 10px; color: var(--c); background: color-mix(in srgb, var(--c) 15%, transparent); }
+  .dk-badge b { color: inherit; }
+  .dk-badge.is-running { --c: var(--status-success); }
+  .dk-badge.is-failing { --c: var(--status-error); }
+  .dk-stamp { font-family: var(--font-mono); font-size: 11.5px; color: var(--text-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+  .dk-btn {
+    display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0;
+    font: inherit; font-size: 12.5px; font-weight: 500; color: var(--text-secondary);
+    background: transparent; border: 1px solid var(--border-subtle);
+    border-radius: 6px; cursor: pointer; white-space: nowrap;
+    transition: color var(--motion-fast, 100ms), border-color var(--motion-fast, 100ms), background var(--motion-fast, 100ms);
+  }
+  .dk-btn:hover:not(:disabled) { color: var(--text-primary); border-color: var(--border-strong); background: var(--bg-raised); }
+  .dk-btn:disabled { opacity: 0.4; cursor: default; }
+  .dk-btn svg { width: 16px; height: 16px; flex: none; }
+  .dk-btn.is-start { color: var(--status-success); border-color: color-mix(in srgb, var(--status-success) 45%, transparent); }
+  .dk-btn.is-start:hover:not(:disabled) { color: var(--on-fill, #fff); background: var(--status-success); border-color: var(--status-success); }
+  .dk-btn.is-stop:hover:not(:disabled) { color: var(--status-error); border-color: var(--status-error); background: color-mix(in srgb, var(--status-error) 12%, transparent); }
+  .dk-btn.is-small { width: 24px; height: 24px; }
+  .dk-btn.is-small svg { width: 13px; height: 13px; }
+  .dk-btn.is-active { color: var(--text-primary); background: var(--bg-raised); border-color: var(--border-strong); }
+  .dk-btn.is-wide { width: auto; padding: 0 12px; }
+  .is-spinning { animation: dk-spin 900ms linear infinite; }
+  @keyframes dk-spin { to { transform: rotate(360deg); } }
+
+  /* text buttons: compose verbs, why-box actions */
+  .dk-pill {
+    display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px;
+    font: 500 11.5px var(--font-ui); color: var(--text-primary); background: transparent;
+    border: 1px solid var(--border-subtle); border-radius: 5px; cursor: pointer; white-space: nowrap;
+  }
+  .dk-pill:hover:not(:disabled) { border-color: var(--border-strong); background: var(--bg-raised); }
+  .dk-pill:disabled { opacity: 0.4; cursor: default; }
+  .dk-pill svg { width: 12px; height: 12px; }
+  .dk-pill.is-mono { font-family: var(--font-mono); font-size: 11px; padding: 0 8px; }
+  .dk-pill.is-active { background: var(--bg-raised); border-color: var(--border-strong); }
+  .dk-pill.is-ai { color: var(--accent-default); border-color: color-mix(in srgb, var(--accent-default) 50%, transparent); background: color-mix(in srgb, var(--accent-default) 10%, transparent); }
+  .dk-pill.is-ai:hover:not(:disabled) { background: color-mix(in srgb, var(--accent-default) 18%, transparent); border-color: var(--accent-default); }
+  .dk-pill.is-danger { color: var(--status-error); border-color: color-mix(in srgb, var(--status-error) 45%, transparent); }
+  .dk-pill.is-danger:hover:not(:disabled), .dk-pill.is-danger.is-armed { color: var(--on-fill, #fff); background: var(--status-error); border-color: var(--status-error); }
+
+  .dk-error { display: flex; align-items: center; gap: 8px; margin: 4px 14px 8px; padding: 6px 10px; font-size: 12.5px; font-family: var(--font-mono); color: var(--status-error); border: 1px solid color-mix(in srgb, var(--status-error) 40%, transparent); border-radius: 6px; }
+  .dk-error span { flex: 1; min-width: 0; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+  .dk-empty { padding: 32px 14px; text-align: center; color: var(--text-muted); font-size: 13px; }
+
+  /* ── daemon down ── */
+  .dk-down { display: flex; flex-direction: column; gap: 10px; margin: 8px 14px 12px; padding: 14px; border: 1px solid var(--border-subtle); border-radius: 8px; }
+  .dk-down-title { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; }
+  .dk-down-msg { font-family: var(--font-mono); font-size: 11.5px; color: var(--text-secondary); overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+  .dk-down .dk-btn { align-self: flex-start; }
+  .dk-down-hint { font-size: 12.5px; color: var(--text-secondary); }
+  .dk-down-hint code { font-family: var(--font-mono); font-size: 11.5px; color: var(--text-primary); }
+
+  /* ── sections ── */
+  /* Two levels. A section is a panel holding its own header; inside it each
+     stack is an indented card of its own, striped with ITS state, so the
+     section reads as a category and each stack as a separate thing. */
+  .dk-group {
+    --sec: var(--text-muted);
+    display: flex; flex-direction: column; margin: 12px 10px 0; padding: 0 10px 10px;
+    border-radius: 10px; border: 1px solid var(--border-subtle);
+    background: color-mix(in srgb, var(--text-primary) 2.5%, transparent);
+  }
+  .dk-group.is-here { --sec: var(--accent-default); border-color: color-mix(in srgb, var(--accent-default) 35%, transparent); background: color-mix(in srgb, var(--accent-default) 5%, transparent); }
+  .dk-group.is-failed { --sec: var(--status-error); border-color: color-mix(in srgb, var(--status-error) 30%, var(--border-subtle)); }
+  .dk-group.is-running { --sec: var(--status-success); }
+  .dk-group.is-loose { --sec: var(--text-secondary); }
+  .dk-subgroup { --sec: var(--text-muted); }
+  .dk-group-head { display: flex; align-items: center; gap: 10px; padding: 11px 2px 10px; font-size: 14.5px; font-weight: 600; color: var(--text-primary); cursor: pointer; }
+  .dk-group-head:hover .dk-head-label { text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 4px; }
+  .dk-head-rule { flex: 1; height: 1px; margin-left: 2px; background: color-mix(in srgb, var(--sec) 35%, var(--border-subtle)); }
+  .dk-group-head .dk-chev { width: 14px; height: 14px; flex: none; color: var(--text-muted); transition: transform var(--motion-fast, 100ms); }
+  .dk-group-head:hover .dk-chev { color: var(--text-primary); }
+  .is-expanded > .dk-group-head .dk-chev { transform: rotate(90deg); }
+  .dk-head-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; background: var(--sec); }
+  .is-running > .dk-group-head .dk-head-dot, .is-failed > .dk-group-head .dk-head-dot { box-shadow: 0 0 0 3px color-mix(in srgb, var(--sec) 22%, transparent); }
+  .dk-head-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .dk-head-label small { font-weight: 500; color: var(--text-secondary); font-size: 13px; }
+  .dk-head-count { flex: none; font-family: var(--font-mono); font-size: 11.5px; font-weight: 600; line-height: 18px; padding: 0 7px; border-radius: 9px; color: var(--sec); background: color-mix(in srgb, var(--sec) 15%, transparent); }
+  .is-stopped > .dk-group-head .dk-head-count, .dk-subgroup > .dk-group-head .dk-head-count { color: var(--text-secondary); }
+
+  /* the stacks: indented under the header, one card each */
+  .dk-items { display: flex; flex-direction: column; gap: 6px; }
+  .dk-item {
+    position: relative; min-width: 0; border-radius: 8px;
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-raised);
+    transition: border-color var(--motion-fast, 100ms);
+  }
+  .dk-item:hover { border-color: var(--border-strong); }
+
+  /* the nested "stopped in other worktrees" is a quieter header among the
+     cards, with its own cards under it */
+  .dk-subgroup { margin-top: 4px; }
+  .dk-subgroup > .dk-group-head { padding: 6px 2px 6px; font-size: 12.5px; color: var(--text-secondary); }
+  .dk-subgroup > .dk-group-head .dk-head-dot { width: 7px; height: 7px; }
+  .dk-subgroup > .dk-collapsed { padding-left: 17px; }
+
+  .dk-collapsed { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 0 4px 2px 19px; font-size: 12px; color: var(--text-muted); }
+  .dk-collapsed span { cursor: pointer; }
+  .dk-collapsed span:hover { color: var(--text-primary); text-decoration: underline; text-underline-offset: 3px; }
+
+  /* ── project rows ── */
+  .dk-row {
+    display: grid; grid-template-columns: 16px minmax(0, 1fr) auto auto auto; align-items: center; gap: 0 14px;
+    padding: 7px 10px 7px 12px; min-height: 46px; min-width: 0; position: relative;
+  }
+  .dk-row.is-busy { opacity: 0.6; pointer-events: none; }
+
+  .dk-toggle { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; color: var(--text-muted); cursor: pointer; padding: 0; background: none; border: 0; }
+  .dk-toggle:hover { color: var(--text-primary); }
+  .dk-toggle svg { width: 14px; height: 14px; transition: transform var(--motion-fast, 100ms); }
+  .dk-row.is-open .dk-toggle svg { transform: rotate(90deg); }
+  .dk-toggle.is-blank { visibility: hidden; }
+
+  .dk-main { display: flex; flex-direction: column; min-width: 0; gap: 3px; cursor: pointer; }
+  .dk-nm { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .dk-name { font-size: 14px; font-weight: 600; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: none; max-width: 60%; }
+  .dk-group.is-stopped .dk-name { font-weight: 500; opacity: 0.85; }
+  .dk-branch { font-family: var(--font-mono); font-size: 11px; padding: 0 7px; border-radius: 10px; line-height: 17px; color: var(--accent-default); background: color-mix(in srgb, var(--accent-default) 12%, transparent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .dk-branch.is-current::before { content: "●"; font-size: 8px; margin-right: 4px; vertical-align: 1px; }
+  .dk-sub { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 11.5px; color: var(--text-muted); font-family: var(--font-mono); white-space: nowrap; }
+  .dk-sub .is-error { color: var(--status-error); }
+  .dk-sub .is-warn { color: var(--status-warn); }
+  .dk-sub .dk-txt { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .dk-where { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .dk-tag { font-family: var(--font-ui); font-size: 10px; font-weight: 600; letter-spacing: 0.04em; padding: 0 4px; border-radius: 3px; border: 1px solid var(--border-subtle); color: var(--text-secondary); flex: none; line-height: 15px; }
+
+  /* one segment per container */
+  .dk-seg { display: inline-flex; gap: 2px; flex: none; }
+  .dk-seg i { width: 7px; height: 10px; border-radius: 2px; background: var(--border-subtle); }
+  .dk-seg i.is-up { background: var(--status-success); }
+  .dk-seg i.is-warn { background: var(--status-warn); }
+  .dk-seg i.is-bad { background: var(--status-error); }
+
+  /* host ports, clickable from the collapsed row */
+  .dk-ports { display: flex; gap: 5px; flex-wrap: nowrap; justify-content: flex-end; }
+  .dk-port {
+    display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px 2px 6px; border-radius: 5px;
+    font-family: var(--font-mono); font-size: 11.5px; color: var(--text-primary); white-space: nowrap;
+    border: 1px solid var(--border-subtle); background: transparent; cursor: pointer;
+  }
+  .dk-port svg { width: 10px; height: 10px; color: var(--text-muted); }
+  .dk-port:hover { color: var(--accent-default); border-color: var(--accent-default); }
+  .dk-port:hover svg { color: var(--accent-default); }
+  .dk-port.is-more { color: var(--text-muted); }
+
+  /* current CPU / memory for the whole stack */
+  .dk-usage { display: grid; grid-template-columns: auto auto; gap: 1px 6px; align-items: baseline; justify-content: end; font-family: var(--font-mono); font-size: 12px; color: var(--text-primary); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .dk-usage small { font-family: var(--font-ui); font-size: 10.5px; color: var(--text-muted); text-align: right; }
+  .dk-usage.is-empty { color: var(--text-muted); }
+
+  /* delete: a second click within 4 s confirms */
+  .dk-btn.is-delete:hover:not(:disabled) { color: var(--status-error); border-color: var(--status-error); background: color-mix(in srgb, var(--status-error) 12%, transparent); }
+  .dk-btn.is-delete.is-armed { width: auto; padding: 0 10px; color: var(--on-fill, #fff); background: var(--status-error); border-color: var(--status-error); font-size: 12px; font-weight: 600; }
+
+  /* select mode */
+  .dk-check { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; flex: none; padding: 0; border-radius: 4px; border: 1.5px solid var(--border-strong); background: transparent; cursor: pointer; color: var(--on-fill, #fff); }
+  .dk-check svg { width: 11px; height: 11px; visibility: hidden; }
+  .dk-check.is-on { background: var(--accent-default); border-color: var(--accent-default); }
+  .dk-check.is-on svg { visibility: visible; }
+  .dk-check.is-some { border-color: var(--accent-default); }
+  .dk-check.is-some::after { content: ""; width: 8px; height: 2px; border-radius: 1px; background: var(--accent-default); }
+  .dk-item.is-selected { border-color: var(--accent-default); box-shadow: 0 0 0 1px var(--accent-default); }
+  .dk-collapsed span.is-selected { color: var(--accent-default); font-weight: 600; }
+  .dk-header.is-selecting { position: sticky; top: 0; z-index: 2; background: var(--bg-surface); border-bottom: 1px solid var(--border-subtle); padding-bottom: 10px; }
+  .dk-bulk { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12.5px; color: var(--text-secondary); }
+  .dk-bulk b { color: var(--text-primary); font-variant-numeric: tabular-nums; }
+  .dk-bulk .dk-pill { height: 26px; }
+  .dk-bulk .dk-pill.is-danger { margin-left: 4px; }
+  .dk-bulk-count { margin-right: 6px; }
+
+  /* the section's left gutter folds it, like its header */
+  .dk-body { position: relative; padding-left: 16px; }
+  .dk-gutter { position: absolute; left: -10px; top: 0; bottom: 0; width: 26px; cursor: pointer; border-radius: 0 0 0 9px; }
+  .dk-gutter::after { content: ""; position: absolute; left: 13px; top: 2px; bottom: 4px; width: 2px; border-radius: 1px; background: transparent; transition: background var(--motion-fast, 100ms); }
+  .dk-gutter:hover::after { background: color-mix(in srgb, var(--sec) 60%, var(--border-strong)); }
+
+  .dk-actions { display: inline-flex; align-items: center; gap: 6px; justify-content: flex-end; }
+  .dk-notice { grid-column: 1 / -1; user-select: text; -webkit-user-select: text; font-size: 12px; color: var(--status-error); font-family: var(--font-mono); overflow-wrap: anywhere; padding: 4px 0 0 26px; }
+
+  /* ── containers under a project ── */
+  .dk-kids { display: flex; flex-direction: column; margin: 0 10px 6px 33px; padding-left: 12px; border-left: 1px solid var(--border-subtle); }
+  .dk-tools { display: flex; align-items: center; gap: 6px; padding: 4px 0 6px; flex-wrap: wrap; }
+  .dk-tools .dk-hint { font-size: 11px; color: var(--text-muted); margin-left: 4px; }
+  .dk-kid { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto auto minmax(0, auto) auto; align-items: center; gap: 0 10px; min-height: 32px; font-size: 13px; position: relative; }
+  .dk-kid.is-busy { opacity: 0.6; pointer-events: none; }
+  .dk-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--border-strong); flex: none; }
+  .dk-dot.is-up { background: var(--status-success); }
+  .dk-dot.is-warn { background: var(--status-warn); }
+  .dk-dot.is-bad { background: var(--status-error); }
+  .dk-svc { color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .dk-svc small { color: var(--text-muted); font-family: var(--font-mono); font-size: 11px; margin-left: 6px; }
+  .dk-kid .dk-ports { justify-content: flex-start; }
+  .dk-kid .dk-ports:empty { display: none; }
+  .dk-status { font-family: var(--font-mono); font-size: 11px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dk-status.is-error { color: var(--status-error); }
+  .dk-stats { font-family: var(--font-mono); font-size: 11px; color: var(--text-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .dk-stats b { font-weight: 600; color: var(--text-primary); }
+  .dk-stats:empty { display: none; }
+
+  /* why an exited container stopped */
+  .dk-why { margin: 2px 0 8px 18px; border-radius: 6px; border: 1px solid color-mix(in srgb, var(--status-error) 35%, transparent); background: color-mix(in srgb, var(--status-error) 6%, transparent); overflow: hidden; }
+  .dk-why-head { padding: 6px 10px 0; font-size: 12px; font-weight: 600; color: var(--status-error); }
+  .dk-why pre { margin: 0; padding: 6px 10px 8px; font-family: var(--font-mono); font-size: 11px; line-height: 1.5; color: var(--text-primary); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+  .dk-why-foot { display: flex; align-items: center; gap: 6px; padding: 0 10px 8px; }
+  .dk-why-sent { font-size: 11.5px; color: var(--text-muted); }
+
+  /* log tail */
+  .dk-log { margin: 0 0 8px; }
+  .dk-log pre {
+    margin: 0; max-height: 280px; overflow: auto; padding: 8px 10px; border-radius: 6px;
+    font-family: var(--font-mono); font-size: 11px; line-height: 1.45; color: var(--text-secondary);
+    background: color-mix(in srgb, black 30%, transparent);
+    white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text;
+  }
+  .lg-err { color: var(--status-error); }
+  .lg-warn { color: var(--status-warn); }
+  .lg-svc { font-weight: 600; }
+
+  @container dk (max-width: 520px) {
+    .dk-usage { display: none; }
+    .dk-row { grid-template-columns: 16px minmax(0, 1fr) auto auto; }
+    .dk-status, .dk-stats { display: none; }
+  }
+  @container dk (max-width: 420px) {
+    .dk-stamp { display: none; }
+    .dk-row .dk-ports { display: none; }
+    .dk-row { grid-template-columns: 16px minmax(0, 1fr) auto; }
+    .dk-kid .dk-ports { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="dk" id="panel">
+  <div class="dk-header" id="header">
+    <span class="dk-summary" id="summary"></span>
+    <div class="dk-bulk" id="bulk" hidden></div>
+    <span class="dk-stamp" id="stamp"></span>
+    <button type="button" class="dk-pill" id="select-btn" hidden onclick="toggleSelect()">Edit multiple</button>
+    <button type="button" class="dk-btn" id="refresh" title="Refresh" onclick="refresh()">
+      <svg id="refresh-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>
+    </button>
+  </div>
+  <div id="list-error"></div>
+  <div id="cards"></div>
+</div>
+
+<script>
+  const ICON = {
+    play: `<svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M7 4.5v15l12-7.5z"/></svg>`,
+    stop: `<svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>`,
+    restart: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 3v6h-6"/></svg>`,
+    chev: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>`,
+    logs: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 6h16"/><path d="M4 12h10"/><path d="M4 18h13"/></svg>`,
+    out: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg>`,
+    send: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg>`,
+    trash: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M10 11v6M14 11v6"/><path d="M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12"/><path d="M9 7V4h6v3"/></svg>`,
+    check: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg>`,
+  };
+  const POLL_MS = 10_000;
+  const DOWN_POLL_MS = 4_000;   // while Docker is down: cheap, and Desktop takes ~20 s to come up
+  const LOG_POLL_MS = 3_000;
+  const LOG_TAIL = 200;
+  const WHY_TAIL = 50;          // lines handed to the agent; the box shows the last WHY_SHOWN
+  const WHY_SHOWN = 3;
+  const FAIL_WINDOW_S = 24 * 3600;
+  // 0 is a clean exit; 130 / 143 are SIGINT / SIGTERM, what `docker stop`
+  // normally leaves. 137 (SIGKILL) is what `docker stop` leaves when the
+  // process ignores SIGTERM, so it is a failure only when the engine says the
+  // kill was out of memory (`oomKilled`, from the backend's inspect).
+  const CLEAN_EXITS = new Set([0, 130, 143]);
+  const SVC_COLORS = ["var(--accent-default)", "var(--status-info)", "var(--status-success)", "var(--status-warn)", "var(--text-primary)"];
+
+  // ── state ────────────────────────────────────────────────────────────
+  let data = null;          // { projects, loose, at }
+  let loading = false;
+  let listError = null;     // last `list` failure that was NOT the daemon being down
+  let daemonDown = null;    // message while Docker isn't reachable
+  let notInstalled = false; // the `docker` CLI isn't here at all, and no Desktop to start
+  let desktop = null;       // Docker Desktop is installed; null until asked
+  let starting = false;     // Start Docker Desktop was pressed; clears when `list` succeeds
+  let busy = {};            // key -> verb in flight   (key = "p:<name>" | "c:<name>")
+  let notice = {};          // key -> last action error
+  let armed = null;         // key whose delete awaits a second click
+  let armedTimer = null;
+  let selecting = false;    // "Edit multiple" mode
+  let sel = new Set();      // selected keys, "p:<project>" | "c:<container>"
+  let bulkArmed = false;    // bulk delete awaits a second click
+  let bulkTimer = null;
+  let sectionIds = {};      // section key -> the keys it holds, rebuilt every render
+  let stats = {};           // container name -> { cpu, mem, cpuNum, memBytes }
+  let statsPulling = false;
+  let logsOpen = new Set(); // container names, or "p:<project>", with a log tail shown
+  let logsText = {};
+  let logsPulling = false;
+  let logsTimer = null;
+  let why = {};             // container name -> { key, text } — tail of a failed container
+  let whyPulling = new Set();
+  let whySent = {};         // container name -> receipt text
+  let ctx = slate.readContext() ?? {};
+  let worktrees = [];       // [{ path, branch, main, n }] — n is the normalized path
+  const saved0 = slate.readState();
+  let open = new Set(saved0.open ?? []);
+  // Section key -> folded. Stopped sections start folded; the rest open.
+  const FOLD_DEFAULTS = { here: false, hereStopped: true, failed: false, running: false, stopped: true, loose: false };
+  let folded = { ...FOLD_DEFAULTS, ...(saved0.folded ?? {}) };
+  let visible = true;
+  let pollTimer = null;
+
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  }
+  function relativeTime(t) {
+    const s = Math.max(0, Math.round((Date.now() - t) / 1000));
+    if (s < 5) return "just now";
+    if (s < 60) return `${s}s ago`;
+    const m = Math.round(s / 60);
+    if (m < 60) return `${m}m ago`;
+    return `${Math.round(m / 60)}h ago`;
+  }
+  function shortAgo(s) {
+    if (!Number.isFinite(s)) return "";
+    if (s < 60) return `${Math.round(s)}s`;
+    if (s < 3600) return `${Math.round(s / 60)}m`;
+    if (s < 86400) return `${Math.round(s / 3600)}h`;
+    if (s < 604800) return `${Math.round(s / 86400)}d`;
+    return `${Math.round(s / 604800)}w`;
+  }
+  // "Exited (1) 2 minutes ago", "Up About an hour" → seconds since the "ago".
+  function agoSecs(status) {
+    const m = /(\d+|an?|About an?|Less than an?)\s+(second|minute|hour|day|week|month|year)s?\s+ago/i.exec(String(status));
+    if (!m) return Infinity;
+    const n = /^\d+$/.test(m[1]) ? Number(m[1]) : 1;
+    return n * { second: 1, minute: 60, hour: 3600, day: 86400, week: 604800, month: 2592000, year: 31536000 }[m[2].toLowerCase()];
+  }
+  function fmtBytes(b) {
+    if (b >= 1024 ** 3) return `${(b / 1024 ** 3).toFixed(1)} GB`;
+    if (b >= 1024 ** 2) return `${Math.round(b / 1024 ** 2)} MB`;
+    return `${Math.round(b / 1024)} KB`;
+  }
+
+  // ── container classification ─────────────────────────────────────────
+  const upCount = (cs) => cs.filter((c) => c.state === "running").length;
+  const exitCode = (c) => { const m = /Exited \((-?\d+)\)/.exec(c.status); return m ? Number(m[1]) : null; };
+  const svcName = (c) => c.service ?? c.name;
+  const isUnhealthy = (c) => c.state === "running" && /unhealthy/i.test(c.status);
+  // A recent non-clean exit. Old ones are history, not a failure to act on.
+  function isFailing(c) {
+    if (c.state === "dead") return true;
+    if (c.state !== "exited") return false;
+    const code = exitCode(c);
+    return code !== null && !CLEAN_EXITS.has(code) && (code !== 137 || !!c.oomKilled) && agoSecs(c.status) < FAIL_WINDOW_S;
+  }
+  function health(c) {
+    if (c.state === "running") return isUnhealthy(c) ? "is-warn" : "is-up";
+    if (c.state === "restarting" || c.state === "paused") return "is-warn";
+    return isFailing(c) ? "is-bad" : "";
+  }
+
+  // ── where a stack came from ───────────────────────────────────────────
+  // Compose records the config file in its own host's form; the project root
+  // and git's worktree list may be Windows, WSL, UNC or /mnt/<drive>. Fold all
+  // of them to one comparable form.
+  function norm(p) {
+    let s = String(p ?? "").trim().replace(/\\/g, "/").replace(/\/+$/, "");
+    s = s.replace(/^\/\/wsl(?:\.localhost|\$)\/[^/]+/i, "");
+    const mnt = /^\/mnt\/([a-z])(\/.*)?$/i.exec(s);
+    if (mnt) s = `${mnt[1]}:${mnt[2] ?? ""}`;
+    if (/^[a-z]:/i.test(s)) s = s.toLowerCase();
+    return s;
+  }
+  function composeDir(p) {
+    const first = String(p.configFiles ?? "").split(",")[0].trim();
+    if (!first) return null;
+    const n = norm(first);
+    return n.slice(0, n.lastIndexOf("/"));
+  }
+  // The worktree a path sits in — the longest match, so a worktree nested
+  // inside the main checkout wins over it.
+  function worktreeAt(path) {
+    if (!path) return null;
+    let best = null;
+    for (const w of worktrees) {
+      if ((path === w.n || path.startsWith(w.n + "/")) && (!best || w.n.length > best.n.length)) best = w;
+    }
+    return best;
+  }
+  const currentWorktree = () => worktreeAt(norm(ctx.root));
+  function branchLabel(w) {
+    if (w.branch && w.branch !== "(detached)") return w.branch;
+    return w.path.split(/[\\/]/).filter(Boolean).pop();
+  }
+  // "C:\Code\shop\api\docker-compose.yml" → { tag: "WIN", where: "shop/api" }
+  function whereOf(configFiles) {
+    const first = String(configFiles ?? "").split(",")[0].trim();
+    if (!first) return null;
+    const win = /^[A-Za-z]:/.test(first);
+    const parts = first.split(/[\\/]+/).filter(Boolean);
+    parts.pop(); // the compose file itself
+    return { tag: win ? "WIN" : "WSL", where: parts.slice(-2).join("/") };
+  }
+
+  // Ports come as "0.0.0.0:6379->6379/tcp, [::]:6379->6379/tcp"; keep one
+  // entry per host port.
+  function hostPorts(ports) {
+    const seen = new Map();
+    for (const m of String(ports).matchAll(/:(\d+)->(\d+)/g)) seen.set(m[1], m[2]);
+    return [...seen].map(([host, target]) => ({ host, label: host === target ? host : `${host}→${target}` }));
+  }
+  function portChip(p, arrow) {
+    // The chip is what you click, so it shows only the port you'd type; the
+    // container-side port goes in the tooltip.
+    const inner = p.label.includes("→") ? ` (container port ${p.label.split("→")[1]})` : "";
+    return `<button type="button" class="dk-port" title="Open http://localhost:${p.host}${esc(inner)}" onclick="event.stopPropagation(); openPort(${p.host})">:${esc(p.host)}${arrow ? ICON.out : ""}</button>`;
+  }
+
+  // ── render ───────────────────────────────────────────────────────────
+  // One primary verb per row — Start when nothing runs, Stop otherwise —
+  // plus Restart as an icon when anything runs.
+  function renderActionButtons(key, kind, name, up, small) {
+    const v = busy[key];
+    const q = `'${esc(kind)}','${esc(name)}'`;
+    const cls = small ? " is-small" : "";
+    const spin = (icon, verb) => (v === verb ? ICON.restart.replace("<svg", '<svg class="is-spinning"') : icon);
+    if (up === 0) {
+      return `<button type="button" class="dk-btn is-start${cls}" title="Start" ${v ? "disabled" : ""} onclick="act(${q},'start')">${spin(ICON.play, "start")}</button>`;
+    }
+    return `<button type="button" class="dk-btn${cls}" title="Restart" ${v ? "disabled" : ""} onclick="act(${q},'restart')">${spin(ICON.restart, "restart")}</button>
+      <button type="button" class="dk-btn is-stop${cls}" title="Stop" ${v ? "disabled" : ""} onclick="act(${q},'stop')">${spin(ICON.stop, "stop")}</button>`;
+  }
+
+  // Delete is `compose down` for a stack, `rm -f` for a lone container, and
+  // wants a second click within 4 s.
+  function deleteButton(key, kind, name, small) {
+    const v = busy[key];
+    const isArmed = armed === key;
+    const what = kind === "project"
+      ? "Delete — docker compose down: removes the containers and network; volumes and images stay"
+      : "Delete — docker rm -f";
+    const inner = v === "down" || v === "rm" ? ICON.restart.replace("<svg", '<svg class="is-spinning"') : isArmed ? "Delete?" : ICON.trash;
+    return `<button type="button" class="dk-btn is-delete${small ? " is-small" : ""}${isArmed ? " is-armed" : ""}" ${v ? "disabled" : ""} title="${isArmed ? "Click again to delete" : what}" onclick="del('${kind}','${esc(name)}')">${inner}</button>`;
+  }
+
+  function checkbox(id) {
+    return `<button type="button" class="dk-check${sel.has(id) ? " is-on" : ""}" title="Select" onclick="event.stopPropagation(); toggleSel('${esc(id)}')">${ICON.check}</button>`;
+  }
+
+  // CPU and memory, summed over a stack's containers (or one container).
+  function renderUsage(cs) {
+    if (!upCount(cs)) return "";
+    let cpu = 0, mem = 0, any = false;
+    for (const c of cs) { const s = stats[c.name]; if (s) { any = true; cpu += s.cpuNum ?? 0; mem += s.memBytes ?? 0; } }
+    if (!any) return `<small>CPU</small><span>…</span>`;
+    return `<small>CPU</small><span>${cpu < 10 ? cpu.toFixed(1) : Math.round(cpu)}%</span><small>MEM</small><span>${fmtBytes(mem)}</span>`;
+  }
+
+  function renderStats(s) {
+    return s ? `<b>${esc(s.cpu)}</b> · ${esc(s.mem)}` : "";
+  }
+
+  // Log text with each "svc-1  | " prefix coloured per service and
+  // error / warning lines picked out.
+  function colorLog(text) {
+    const colors = new Map();
+    return String(text).split("\n").map((line) => {
+      const m = /^([\w.-]+)(\s+\|\s?)(.*)$/.exec(line);
+      const body = m ? m[3] : line;
+      const lvl = /\b(error|fatal|panic|exception|traceback|failed|ERR!?)\b/i.test(body) ? "lg-err"
+        : /\b(warn|warning)\b/i.test(body) ? "lg-warn" : "";
+      const bodyHtml = lvl ? `<span class="${lvl}">${esc(body)}</span>` : esc(body);
+      if (!m) return bodyHtml;
+      if (!colors.has(m[1])) colors.set(m[1], SVC_COLORS[colors.size % SVC_COLORS.length]);
+      return `<span class="lg-svc" style="color:${colors.get(m[1])}">${esc(m[1])}</span>${esc(m[2])}${bodyHtml}`;
+    }).join("\n");
+  }
+
+  function renderWhy(c) {
+    const w = why[c.name];
+    const lines = w ? w.text.split("\n").filter((l) => l.trim()).slice(-WHY_SHOWN).join("\n") : "reading the log…";
+    const code = exitCode(c);
+    const ago = shortAgo(agoSecs(c.status));
+    const q = `'${esc(c.name)}'`;
+    return `<div class="dk-why" id="why-${esc(c.name)}">
+      <div class="dk-why-head">Why it stopped${code !== null ? ` · exit ${code}` : ""}${c.oomKilled ? " · out of memory" : ""}${ago ? ` · ${ago} ago` : ""}</div>
+      <pre>${w ? colorLog(lines || "(no output)") : esc(lines)}</pre>
+      <div class="dk-why-foot">
+        <button type="button" class="dk-pill is-ai" ${w ? "" : "disabled"} title="Send the container, its exit code and its last ${WHY_TAIL} log lines to the agent" onclick="sendWhy(${q})">${ICON.send}Send to agent</button>
+        <button type="button" class="dk-pill${logsOpen.has(c.name) ? " is-active" : ""}" onclick="toggleLogs(${q})">Full log</button>
+        <button type="button" class="dk-pill" ${w ? "" : "disabled"} onclick="copyWhy(${q})">Copy</button>
+        <span class="dk-why-sent">${esc(whySent[c.name] ?? "")}</span>
+      </div>
+    </div>`;
+  }
+
+  function renderLog(key) {
+    return `<div class="dk-log"><pre id="log-${esc(key)}">${logsText[key] != null ? colorLog(logsText[key]) : "loading…"}</pre></div>`;
+  }
+
+  // A container inside an expanded stack.
+  function renderKid(c) {
+    const key = `c:${c.name}`;
+    const q = `'${esc(c.name)}'`;
+    const showLog = logsOpen.has(c.name);
+    const failing = isFailing(c);
+    return `<div class="dk-kid${busy[key] ? " is-busy" : ""}">
+      <span class="dk-dot ${health(c)}"></span>
+      <span class="dk-svc">${esc(svcName(c))}<small>${esc(c.image)}</small></span>
+      <span class="dk-ports">${hostPorts(c.ports).map((p) => portChip(p, false)).join("")}</span>
+      <span class="dk-stats" id="st-${esc(c.name)}">${renderStats(stats[c.name])}</span>
+      <span class="dk-status${failing ? " is-error" : ""}">${esc(c.status)}</span>
+      <span class="dk-actions">
+        <button type="button" class="dk-btn is-small${showLog ? " is-active" : ""}" title="${showLog ? "Hide logs" : `Last ${LOG_TAIL} log lines`}" onclick="toggleLogs(${q})">${ICON.logs}</button>
+      </span>
+      ${notice[key] ? `<div class="dk-notice">${esc(notice[key])}</div>` : ""}
+    </div>
+    ${failing ? renderWhy(c) : ""}
+    ${showLog ? renderLog(c.name) : ""}`;
+  }
+
+  // A standalone container (`docker run`, no Compose) — drawn with the
+  // stack row's columns so the two line up; expanding it shows its log.
+  function renderLoose(c) {
+    const key = `c:${c.name}`;
+    const isOpen = open.has(key);
+    const failing = isFailing(c);
+    const showLog = logsOpen.has(c.name);
+    const pick = selecting ? `toggleSel('${esc(key)}')` : `toggle('${esc(key)}')`;
+    return `<div class="dk-item${sel.has(key) ? " is-selected" : ""}"><div class="dk-row${busy[key] ? " is-busy" : ""}${isOpen ? " is-open" : ""}">
+      ${selecting ? checkbox(key) : `<button type="button" class="dk-toggle" onclick="toggle('${esc(key)}')">${ICON.chev}</button>`}
+      <span class="dk-main" onclick="${pick}">
+        <span class="dk-nm"><span class="dk-name">${esc(c.name)}</span></span>
+        <span class="dk-sub">
+          <span class="dk-seg"><i class="${health(c)}"></i></span>
+          <span class="dk-txt${failing ? " is-error" : ""}">${esc(c.status)}</span>
+          <span class="dk-where">${esc(c.image)}</span>
+        </span>
+      </span>
+      <span class="dk-ports">${hostPorts(c.ports).map((p, i) => portChip(p, i === 0)).join("")}</span>
+      <span class="dk-usage" id="us-${esc(key)}">${renderUsage([c])}</span>
+      <span class="dk-actions">${selecting ? "" : renderActionButtons(key, "container", c.name, c.state === "running" ? 1 : 0) + deleteButton(key, "container", c.name)}</span>
+      ${notice[key] ? `<div class="dk-notice">${esc(notice[key])}</div>` : ""}
+    </div>
+    ${isOpen ? `<div class="dk-kids">
+      <div class="dk-tools"><button type="button" class="dk-pill is-mono${showLog ? " is-active" : ""}" title="docker logs --tail ${LOG_TAIL}" onclick="toggleLogs('${esc(c.name)}')">logs</button></div>
+      ${failing ? renderWhy(c) : ""}
+      ${showLog ? renderLog(c.name) : ""}
+    </div>` : ""}</div>`;
+  }
+
+  // `up` / `up --build` need the compose file, which only one side of the
+  // machine can see; the backend says whether this side can.
+  function renderTools(p) {
+    const key = `p:${p.name}`;
+    const v = busy[key];
+    const q = `'${esc(p.name)}'`;
+    const can = !!p.composeFile;
+    const noFile = "the compose file is on the other side of the machine (WSL vs Windows), so up isn't possible from here";
+    const btn = (verb, label, cmd) =>
+      `<button type="button" class="dk-pill is-mono" ${v || !can ? "disabled" : ""} title="${can ? `docker compose ${cmd}` : noFile}" onclick="act('project',${q},'${verb}')">${v === verb ? `${label}…` : label}</button>`;
+    const logKey = `p:${p.name}`;
+    return `<div class="dk-tools">
+      ${btn("up", "up -d", "up -d")}
+      ${btn("build", "up --build", "up -d --build")}
+      <button type="button" class="dk-pill is-mono${logsOpen.has(logKey) ? " is-active" : ""}" title="docker compose logs — every service, interleaved" onclick="toggleLogs('${esc(logKey)}')">logs · all services</button>
+      ${!can ? `<span class="dk-hint">compose file not reachable from here</span>` : ""}
+    </div>
+    ${logsOpen.has(logKey) ? renderLog(logKey) : ""}`;
+  }
+
+  // What the collapsed row says about the stack: the loudest problem, else
+  // how much is up.
+  function statusText(p, here) {
+    const cs = p.containers;
+    const up = upCount(cs);
+    const failing = cs.filter(isFailing);
+    if (failing.length) {
+      const c = failing[0];
+      const code = exitCode(c);
+      const ago = shortAgo(agoSecs(c.status));
+      const more = failing.length > 1 ? ` +${failing.length - 1}` : "";
+      return `<span class="dk-txt is-error">${esc(svcName(c))} ${c.state === "dead" ? "dead" : c.oomKilled ? "out of memory" : `exited (${code})`}${ago ? ` ${ago} ago` : ""}${more}</span>`;
+    }
+    const sick = cs.find((c) => isUnhealthy(c) || c.state === "restarting");
+    if (sick) return `<span class="dk-txt is-warn">${esc(svcName(sick))} ${isUnhealthy(sick) ? "unhealthy" : "restarting"}</span>`;
+    if (!here) return "";
+    if (cs.length && up === 0) {
+      const ago = shortAgo(Math.min(...cs.map((c) => agoSecs(c.status))));
+      return `<span class="dk-txt">stopped${ago ? ` ${ago} ago` : ""}</span>`;
+    }
+    return `<span class="dk-txt">${up}/${cs.length} up</span>`;
+  }
+
+  function renderProject(p, wt) {
+    const key = `p:${p.name}`;
+    const cs = p.containers;
+    const up = upCount(cs);
+    const n = cs.length;
+    const isOpen = open.has(p.name);
+    const q = `'${esc(p.name)}'`;
+    const cur = wt && currentWorktree() === wt;
+    const w = wt ? null : whereOf(p.configFiles);
+    // Every running container's host ports, one chip each; two fit, the
+    // rest fold into "+N", which opens the project.
+    const ports = new Map();
+    for (const c of cs) if (c.state === "running") for (const pt of hostPorts(c.ports)) if (!ports.has(pt.host)) ports.set(pt.host, pt);
+    const pl = [...ports.values()];
+    const portsHtml = pl.slice(0, 2).map((pt, i) => portChip(pt, i === 0)).join("") +
+      (pl.length > 2 ? `<button type="button" class="dk-port is-more" title="${esc(pl.slice(2).map((x) => ":" + x.host).join("  "))}" onclick="toggle(${q})">+${pl.length - 2}</button>` : "");
+    // In select mode the checkbox takes the expand arrow's place and a click
+    // on the row selects it.
+    const pick = selecting ? `toggleSel('${esc(key)}')` : `toggle(${q})`;
+    return `<div class="dk-item${sel.has(key) ? " is-selected" : ""}"><div class="dk-row${busy[key] ? " is-busy" : ""}${isOpen ? " is-open" : ""}">
+      ${selecting ? checkbox(key) : `<button type="button" class="dk-toggle${n ? "" : " is-blank"}" onclick="toggle(${q})">${ICON.chev}</button>`}
+      <span class="dk-main" onclick="${pick}">
+        <span class="dk-nm"><span class="dk-name">${esc(p.name)}</span>${wt ? `<span class="dk-branch${cur ? " is-current" : ""}" title="${esc(wt.path)}">${esc(branchLabel(wt))}</span>` : ""}</span>
+        <span class="dk-sub">
+          ${n ? `<span class="dk-seg">${cs.map((c) => `<i class="${health(c)}" title="${esc(svcName(c))} — ${esc(c.status)}"></i>`).join("")}</span>` : ""}
+          ${statusText(p, !!wt)}
+          ${w ? `<span class="dk-tag">${w.tag}</span><span class="dk-where">${esc(w.where)}</span>` : ""}
+        </span>
+      </span>
+      <span class="dk-ports">${portsHtml}</span>
+      <span class="dk-usage" id="us-p:${esc(p.name)}">${renderUsage(cs)}</span>
+      <span class="dk-actions">${selecting ? "" : renderActionButtons(key, "project", p.name, up) + deleteButton(key, "project", p.name)}</span>
+      ${notice[key] ? `<div class="dk-notice">${esc(notice[key])}</div>` : ""}
+    </div>
+    ${isOpen && n ? `<div class="dk-kids">${renderTools(p)}${cs.map((c) => renderKid(c)).join("")}</div>` : ""}</div>`;
+  }
+
+  // One section: header, then either its body or — folded — a line of
+  // `names` ({ id, name, shown }) where a click unfolds it with that one
+  // open, or in select mode selects it. The header and the left gutter both
+  // fold it; in select mode the header's checkbox selects the whole section.
+  function section(key, label, count, cls, names, body, sub = false) {
+    const isOpen = !folded[key];
+    sectionIds[key] = names.map((x) => x.id);
+    const picked = names.filter((x) => sel.has(x.id)).length;
+    const all = selecting
+      ? `<button type="button" class="dk-check${picked && picked === names.length ? " is-on" : picked ? " is-some" : ""}" title="Select all ${names.length}" onclick="event.stopPropagation(); selectAll('${key}')">${ICON.check}</button>`
+      : "";
+    const head = `<div class="dk-group-head" title="${isOpen ? "Fold" : "Unfold"}" onclick="fold('${key}')">${all}<span class="dk-head-dot"></span><span class="dk-head-label">${label}</span><span class="dk-head-count">${count}</span><span class="dk-head-rule"></span>${ICON.chev.replace("<svg", '<svg class="dk-chev"')}</div>`;
+    const inner = isOpen
+      ? `<div class="dk-items">${body()}</div>`
+      : `<div class="dk-collapsed">${names.map((x) => `<span class="${sel.has(x.id) ? "is-selected" : ""}" title="${esc(x.name)}" onclick="${selecting ? `toggleSel('${esc(x.id)}')` : `openIn('${key}','${esc(x.name)}')`}">${esc(x.shown)}</span>`).join("")}</div>`;
+    const content = sub ? inner : `<div class="dk-body"><div class="dk-gutter" title="${isOpen ? "Fold" : "Unfold"}" onclick="fold('${key}')"></div>${inner}</div>`;
+    return `<div class="${sub ? "dk-subgroup" : "dk-group"} ${cls}${isOpen ? " is-expanded" : ""}">${head}${content}</div>`;
+  }
+  const projName = (p, shown = p.name) => ({ id: `p:${p.name}`, name: p.name, shown });
+
+  function renderGroup(key, label, items, cls) {
+    if (!items.length) return "";
+    return section(key, label, items.length, cls, items.map((p) => projName(p)),
+      () => items.map((p) => renderProject(p, null)).join(""));
+  }
+
+  // Rows for what is up or failing, plus the current worktree's stack even
+  // when stopped (it's the one you'd start). Every other stopped stack —
+  // usually one per old worktree — goes in a folded sub-section, by branch.
+  function renderHere(items) {
+    if (!items.length) return "";
+    const cur = currentWorktree();
+    const live = items.filter((x) => x.up || x.failing || x.wt === cur);
+    const idle = items.filter((x) => !live.includes(x));
+    const rows = (xs) => xs.map(({ p, wt }) => renderProject(p, wt)).join("");
+    const label = `This project <small>· ${esc(ctx.projectName ?? "")}</small>`;
+    const count = live.length ? `${live.length} active` : `${idle.length} stopped`;
+    const idleSection = idle.length
+      ? section("hereStopped", "Stopped in other worktrees", idle.length, "", idle.map(({ p, wt }) => projName(p, branchLabel(wt))), () => rows(idle), true)
+      : "";
+    return section("here", label, count, "is-here", items.map(({ p, wt }) => projName(p, branchLabel(wt))),
+      () => `${rows(live)}${idleSection}`);
+  }
+
+  function renderBulk() {
+    const n = sel.size;
+    const dis = n ? "" : "disabled";
+    return `<span class="dk-bulk-count"><b>${n}</b> selected</span>
+      <button type="button" class="dk-pill" ${dis} onclick="bulk('start')">${ICON.play}Start</button>
+      <button type="button" class="dk-pill" ${dis} onclick="bulk('stop')">${ICON.stop}Stop</button>
+      <button type="button" class="dk-pill" ${dis} onclick="bulk('restart')">${ICON.restart}Restart</button>
+      <button type="button" class="dk-pill is-danger${bulkArmed ? " is-armed" : ""}" ${dis} title="Stacks: docker compose down. Containers: docker rm -f." onclick="bulkDelete()">${bulkArmed ? `Click again to delete ${n}` : `${ICON.trash}Delete`}</button>`;
+  }
+
+  // Not installed: say so, nothing to press. Down with Docker Desktop here:
+  // offer to start it. Down without it (Engine, Colima…): name the usual
+  // commands instead of a button that can only fail.
+  function renderDown() {
+    const action = notInstalled
+      ? `<div class="dk-down-hint">Install Docker Desktop or Docker Engine and this list fills in.</div>`
+      : desktop
+        ? `<button type="button" class="dk-btn is-wide" ${starting ? "disabled" : ""} onclick="startDesktop()">${starting ? "Starting Docker Desktop — waiting for the engine…" : "Start Docker Desktop"}</button>`
+        : desktop === false
+          ? `<div class="dk-down-hint">Start your Docker engine — <code>sudo systemctl start docker</code>, <code>colima start</code>, or your tool's equivalent.</div>`
+          : "";
+    return `<div class="dk-down">
+      <div class="dk-down-title"><span class="dk-dot"></span>${notInstalled ? "Docker isn't installed" : "Docker isn't running"}</div>
+      <div class="dk-down-msg">${esc(daemonDown)}</div>
+      ${action}
+      ${notice["desktop"] ? `<div class="dk-notice" style="padding-left:0">${esc(notice["desktop"])}</div>` : ""}
+    </div>`;
+  }
+
+  // Sort the stacks into the groups the list draws.
+  function groups() {
+    const here = [], running = [], failed = [], stopped = [];
+    const cur = currentWorktree();
+    for (const p of data.projects) {
+      const wt = worktreeAt(composeDir(p));
+      const up = upCount(p.containers);
+      const failing = p.containers.some(isFailing);
+      if (wt) here.push({ p, wt, up, failing });
+      else if (up) running.push(p);
+      else if (failing) failed.push(p);
+      else stopped.push(p);
+    }
+    here.sort((a, b) =>
+      (b.wt === cur) - (a.wt === cur) || b.failing - a.failing || (b.up > 0) - (a.up > 0) || a.p.name.localeCompare(b.p.name));
+    const failingFirst = (a, b) => b.containers.some(isFailing) - a.containers.some(isFailing) || a.name.localeCompare(b.name);
+    running.sort(failingFirst);
+    return { here, running, failed, stopped };
+  }
+
+  function render() {
+    document.getElementById("refresh").disabled = loading;
+    document.getElementById("refresh-icon").classList.toggle("is-spinning", loading);
+    document.getElementById("stamp").textContent = data ? relativeTime(data.at) : loading ? "reading…" : "";
+    document.getElementById("list-error").innerHTML = daemonDown
+      ? renderDown()
+      : listError
+        ? `<div class="dk-error"><span>${esc(listError)}</span><button type="button" class="dk-btn is-wide" onclick="refresh()">Retry</button></div>`
+        : "";
+    const list = document.getElementById("cards");
+    const summary = document.getElementById("summary");
+    const selectBtn = document.getElementById("select-btn");
+    selectBtn.hidden = !data;
+    if (!data) { selecting = false; sel.clear(); }
+    // Drop selections whose stack or container is gone.
+    if (data) {
+      const live = new Set([...data.projects.map((p) => `p:${p.name}`), ...data.loose.map((c) => `c:${c.name}`)]);
+      for (const id of sel) if (!live.has(id)) sel.delete(id);
+    }
+    selectBtn.textContent = selecting ? "Done" : "Edit multiple";
+    selectBtn.classList.toggle("is-active", selecting);
+    document.getElementById("header").classList.toggle("is-selecting", selecting);
+    const bulkEl = document.getElementById("bulk");
+    bulkEl.hidden = !selecting;
+    bulkEl.innerHTML = selecting ? renderBulk() : "";
+    summary.hidden = selecting;
+    if (!data) { list.innerHTML = ""; summary.innerHTML = ""; return; }
+    sectionIds = {};
+    const g = groups();
+    // Each stack or loose container counts once: failing outranks running.
+    const units = [...data.projects.map((p) => p.containers), ...data.loose.map((c) => [c])];
+    const nFailing = units.filter((cs) => cs.some(isFailing)).length;
+    const nRunning = units.filter((cs) => !cs.some(isFailing) && upCount(cs)).length;
+    const nStopped = units.length - nFailing - nRunning;
+    const badge = (n, word, cls) => `<span class="dk-badge ${cls}"><b>${n}</b> ${word}</span>`;
+    summary.innerHTML = badge(nRunning, "running", "is-running")
+      + (nFailing ? badge(nFailing, "failing", "is-failing") : "")
+      + badge(nStopped, "stopped", "is-stopped");
+    if (data.projects.length === 0 && data.loose.length === 0) {
+      list.innerHTML = `<div class="dk-empty">Docker has no compose projects or containers.</div>`;
+      return;
+    }
+    // Keep the scroll position of any open log tail across the rebuild.
+    const keep = {};
+    for (const pre of list.querySelectorAll(".dk-log pre")) keep[pre.id] = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 12 ? null : pre.scrollTop;
+    list.innerHTML =
+      renderHere(g.here) +
+      renderGroup("failed", "Failed", g.failed, "is-failed") +
+      renderGroup("running", "Running", g.running, "is-running") +
+      renderGroup("stopped", "Stopped", g.stopped, "is-stopped") +
+      (data.loose.length
+        ? section("loose", "Standalone containers", data.loose.length, "is-loose", data.loose.map((c) => ({ id: `c:${c.name}`, name: c.name, shown: c.name })),
+            () => data.loose.map(renderLoose).join(""))
+        : "");
+    for (const pre of list.querySelectorAll(".dk-log pre")) pre.scrollTop = keep[pre.id] ?? pre.scrollHeight;
+    void pullWhy();
+  }
+
+  // ── backend ──────────────────────────────────────────────────────────
+  // The 10 s poll must not rebuild the DOM when nothing moved — that would
+  // drop hover state under the pointer — so an unchanged list only
+  // refreshes the stamp.
+  // `status` ("Up 43 seconds") ticks every read, so it is left out of the
+  // comparison; the stale text is refreshed when anything else moves.
+  const strip = (c) => ({ ...c, status: undefined, failing: isFailing(c) });
+  const shape = (d) => JSON.stringify({
+    p: d.projects.map((p) => ({ ...p, containers: p.containers.map(strip) })),
+    l: d.loose.map(strip),
+  });
+  const isDaemonDown = (e) => e?.code === "daemon-down" || e?.code === "not-installed" || /Docker isn't (running|installed)/.test(String(e?.message ?? e));
+  async function probeDesktop() {
+    try { desktop = !!(await slate.backend.call("desktop"))?.installed; } catch { desktop = false; }
+    render();
+  }
+
+  async function refresh() {
+    if (loading) return;
+    loading = true;
+    const icon = document.getElementById("refresh-icon");
+    icon.classList.add("is-spinning");
+    let changed = true;
+    try {
+      const next = await slate.backend.call("list");
+      changed = !data || shape(next) !== shape(data);
+      data = next;
+      listError = null;
+      if (daemonDown) { daemonDown = null; notInstalled = false; starting = false; changed = true; }
+      slate.writeState("cache", data);
+      if (!worktreesOk) void loadWorktrees();
+    } catch (e) {
+      if (isDaemonDown(e)) {
+        // Stale rows would invite clicks that can only fail.
+        if (data) { data = null; stats = {}; }
+        daemonDown = String(e?.message ?? e).replace(/^Docker isn't (running|installed) — /, "");
+        notInstalled = e?.code === "not-installed" || /^Docker isn't installed/.test(String(e?.message ?? e));
+        listError = null;
+        if (desktop === null) void probeDesktop();
+      } else {
+        listError = e?.message ?? String(e);
+      }
+      changed = true;
+    }
+    loading = false;
+    icon.classList.remove("is-spinning");
+    if (changed) render();
+    else document.getElementById("stamp").textContent = relativeTime(data.at);
+    void pullStats();
+  }
+
+  // Stats land in place (by id) so the poll never rebuilds rows.
+  async function pullStats() {
+    if (statsPulling || !data) return;
+    const anyUp = data.projects.some((p) => upCount(p.containers)) || upCount(data.loose);
+    if (!anyUp) { stats = {}; return; }
+    statsPulling = true;
+    try {
+      stats = await slate.backend.call("stats");
+    } catch {
+      stats = {};
+    }
+    statsPulling = false;
+    for (const el of document.querySelectorAll(".dk-stats")) el.innerHTML = renderStats(stats[el.id.slice(3)]);
+    for (const p of data.projects) {
+      const el = document.getElementById(`us-p:${p.name}`);
+      if (el) el.innerHTML = renderUsage(p.containers);
+    }
+    for (const c of data.loose) {
+      const el = document.getElementById(`us-c:${c.name}`);
+      if (el) el.innerHTML = renderUsage([c]);
+    }
+  }
+
+  // The last lines of each failed container that is on screen, read once per
+  // failure (keyed by id + status code, so a new crash is read again).
+  async function pullWhy() {
+    if (!data) return;
+    const shown = [];
+    for (const p of data.projects) if (open.has(p.name)) shown.push(...p.containers.filter(isFailing));
+    shown.push(...data.loose.filter((c) => isFailing(c) && open.has(`c:${c.name}`)));
+    const live = new Set(data.projects.flatMap((p) => p.containers).concat(data.loose).filter(isFailing).map((c) => c.name));
+    for (const name of Object.keys(why)) if (!live.has(name)) { delete why[name]; delete whySent[name]; }
+    for (const c of shown) {
+      const key = `${c.id}:${exitCode(c)}`;
+      if (why[c.name]?.key === key || whyPulling.has(c.name)) continue;
+      whyPulling.add(c.name);
+      try {
+        const r = await slate.backend.call("logs", { name: c.name, tail: WHY_TAIL });
+        why[c.name] = { key, text: (r.text || "").trimEnd() };
+      } catch (e) {
+        why[c.name] = { key, text: `(could not read the log: ${e?.message ?? e})` };
+      }
+      whyPulling.delete(c.name);
+      const box = document.getElementById(`why-${c.name}`);
+      if (box) box.outerHTML = renderWhy(c);
+    }
+  }
+
+  function findContainer(name) {
+    for (const p of data?.projects ?? []) { const c = p.containers.find((x) => x.name === name); if (c) return { c, p }; }
+    const c = data?.loose.find((x) => x.name === name);
+    return c ? { c, p: null } : null;
+  }
+  function whyMessage(name) {
+    const hit = findContainer(name);
+    const w = why[name];
+    if (!hit || !w) return null;
+    const { c, p } = hit;
+    const ago = shortAgo(agoSecs(c.status));
+    const where = p ? ` (service \`${svcName(c)}\` in compose project \`${p.name}\`${p.configFiles ? `, ${p.configFiles}` : ""})` : "";
+    return `The Docker container \`${c.name}\`${where}, image \`${c.image}\`, exited with code ${exitCode(c) ?? "?"}${c.oomKilled ? " (the engine killed it for running out of memory)" : ""}${ago ? ` ${ago} ago` : ""}. Its last ${WHY_TAIL} log lines:\n\n\`\`\`\n${w.text}\n\`\`\`\n\nWork out why it stopped.`;
+  }
+  function setWhySent(name, text) {
+    whySent[name] = text;
+    const el = document.querySelector(`#why-${CSS.escape(name)} .dk-why-sent`);
+    if (el) el.textContent = text;
+  }
+  async function sendWhy(name) {
+    const text = whyMessage(name);
+    if (!text) return;
+    setWhySent(name, "sending…");
+    try {
+      const r = await slate.sendToClaude(text, { submit: true });
+      setWhySent(name, r?.status === "accepted" ? "Sent" : `Not sent${r?.reason ? ` — ${r.reason}` : ""}`);
+    } catch (e) {
+      setWhySent(name, `Not sent — ${e?.message ?? e}`);
+    }
+  }
+  function copyWhy(name) {
+    const text = whyMessage(name);
+    if (!text) return;
+    slate.copy(text);
+    setWhySent(name, "Copied");
+  }
+
+  // The tail is re-read every LOG_POLL_MS while shown; it lands in place
+  // and keeps the reader pinned to the bottom unless they scrolled up.
+  async function pullLogs() {
+    if (logsPulling) return;
+    logsPulling = true;
+    for (const key of [...logsOpen]) {
+      try {
+        const r = key.startsWith("p:")
+          ? await slate.backend.call("projectLogs", { name: key.slice(2), file: data?.projects.find((p) => p.name === key.slice(2))?.composeFile, tail: LOG_TAIL })
+          : await slate.backend.call("logs", { name: key, tail: LOG_TAIL });
+        logsText[key] = r.text || "(no output)";
+      } catch (e) {
+        logsText[key] = `error: ${e?.message ?? e}`;
+      }
+      const pre = document.getElementById(`log-${key}`);
+      if (pre) {
+        const atBottom = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 12;
+        // Leave a selection in progress alone; the next tick catches up.
+        const sel = getSelection();
+        if (sel && !sel.isCollapsed && pre.contains(sel.anchorNode)) continue;
+        pre.innerHTML = colorLog(logsText[key]);
+        if (atBottom) pre.scrollTop = pre.scrollHeight;
+      }
+    }
+    logsPulling = false;
+  }
+  function scheduleLogs() {
+    clearTimeout(logsTimer);
+    if (!visible || !logsOpen.size) return;
+    logsTimer = setTimeout(async () => { await pullLogs(); scheduleLogs(); }, LOG_POLL_MS);
+  }
+  function toggleLogs(key) {
+    if (logsOpen.has(key)) { logsOpen.delete(key); delete logsText[key]; }
+    else logsOpen.add(key);
+    render();
+    if (logsOpen.has(key)) pullLogs();
+    scheduleLogs();
+  }
+
+  async function act(kind, name, verb) {
+    const key = `${kind === "project" ? "p" : "c"}:${name}`;
+    if (busy[key]) return;
+    busy[key] = verb;
+    delete notice[key];
+    render();
+    try {
+      const file = kind === "project" ? data?.projects.find((p) => p.name === name)?.composeFile : undefined;
+      await slate.backend.call("act", { kind, name, verb, file });
+    } catch (e) {
+      notice[key] = e?.message ?? String(e);
+    }
+    delete busy[key];
+    await refresh();
+    // refresh() skips the rebuild when the list didn't move, which a failed
+    // action leaves it; the busy state and the error still need drawing.
+    render();
+  }
+
+  // Delete wants a second click within 4 s: `compose down` for a stack,
+  // `rm -f` for a lone container.
+  function del(kind, name) {
+    const key = `${kind === "project" ? "p" : "c"}:${name}`;
+    clearTimeout(armedTimer);
+    if (armed === key) { armed = null; act(kind, name, kind === "project" ? "down" : "rm"); return; }
+    armed = key;
+    render();
+    armedTimer = setTimeout(() => { armed = null; render(); }, 4000);
+  }
+
+  // ── select mode ──────────────────────────────────────────────────────
+  function toggleSelect() {
+    selecting = !selecting;
+    sel.clear();
+    bulkArmed = false;
+    render();
+  }
+  function toggleSel(id) {
+    if (sel.has(id)) sel.delete(id); else sel.add(id);
+    bulkArmed = false;
+    render();
+  }
+  function selectAll(key) {
+    const ids = sectionIds[key] ?? [];
+    const all = ids.length && ids.every((id) => sel.has(id));
+    for (const id of ids) all ? sel.delete(id) : sel.add(id);
+    bulkArmed = false;
+    render();
+  }
+  function bulkDelete() {
+    clearTimeout(bulkTimer);
+    if (bulkArmed) { bulkArmed = false; bulk("delete"); return; }
+    bulkArmed = true;
+    render();
+    bulkTimer = setTimeout(() => { bulkArmed = false; render(); }, 4000);
+  }
+  // Runs the verb over every selected stack and container, four at a time,
+  // then reads the list once. Failures land on each row's notice.
+  async function bulk(verb) {
+    const jobs = [...sel].map((id) => {
+      const kind = id.startsWith("p:") ? "project" : "container";
+      const name = id.slice(2);
+      const v = verb === "delete" ? (kind === "project" ? "down" : "rm") : verb;
+      return { id, kind, name, v };
+    }).filter((j) => !busy[j.id]);
+    if (!jobs.length) return;
+    for (const j of jobs) { busy[j.id] = j.v; delete notice[j.id]; }
+    render();
+    let next = 0;
+    const worker = async () => {
+      while (next < jobs.length) {
+        const j = jobs[next++];
+        try {
+          const file = j.kind === "project" ? data?.projects.find((p) => p.name === j.name)?.composeFile : undefined;
+          await slate.backend.call("act", { kind: j.kind, name: j.name, verb: j.v, file });
+        } catch (e) {
+          notice[j.id] = e?.message ?? String(e);
+        }
+        delete busy[j.id];
+      }
+    };
+    await Promise.all([worker(), worker(), worker(), worker()]);
+    if (verb === "delete") sel.clear();
+    await refresh();
+    render();
+  }
+
+  async function openPort(port) {
+    try {
+      await slate.backend.call("open", { url: `http://localhost:${port}` });
+    } catch (e) {
+      listError = `open :${port} — ${e?.message ?? e}`;
+      render();
+    }
+  }
+
+  async function startDesktop() {
+    if (starting) return;
+    delete notice["desktop"];
+    try {
+      await slate.backend.call("startDesktop");
+      starting = true;
+    } catch (e) {
+      notice["desktop"] = e?.message ?? String(e);
+    }
+    render();
+    schedule();
+  }
+
+  function toggle(name) {
+    if (open.has(name)) open.delete(name); else open.add(name);
+    slate.writeState("open", [...open]);
+    render();
+  }
+  function fold(key) {
+    folded = { ...folded, [key]: !folded[key] };
+    slate.writeState("folded", folded);
+    render();
+  }
+  // A name in a folded section: unfold it and expand that one. A stopped
+  // stack of this project sits in the nested section, so both open.
+  function openIn(key, name) {
+    folded = { ...folded, [key]: false, ...(key === "here" ? { hereStopped: false } : {}) };
+    slate.writeState("folded", folded);
+    open.add(key === "loose" ? `c:${name}` : name);
+    slate.writeState("open", [...open]);
+    render();
+  }
+
+  // Read once per mount, but a failed read (the program not yet approved for
+  // this host — a WSL project's runs inside the distro and is approved
+  // separately) is retried by the next successful poll. Not a repo is an
+  // empty list, not a failure, so that doesn't loop.
+  let worktreesOk = false;
+  let worktreesPulling = false;
+  async function loadWorktrees() {
+    if (worktreesPulling) return;
+    worktreesPulling = true;
+    try {
+      const r = await slate.backend.call("worktrees");
+      worktrees = (r.worktrees ?? []).map((w) => ({ ...w, n: norm(w.path) }));
+      worktreesOk = true;
+    } catch {
+      worktrees = [];
+      worktreesOk = false;
+    }
+    worktreesPulling = false;
+    render();
+  }
+
+  // ── lifecycle ────────────────────────────────────────────────────────
+  // Docker's state moves under us (just dev, other terminals), so poll
+  // while visible; a hidden slate keeps its frame but stays quiet.
+  function schedule() {
+    clearTimeout(pollTimer);
+    if (!visible) return;
+    pollTimer = setTimeout(async () => { await refresh(); schedule(); }, daemonDown && !notInstalled ? DOWN_POLL_MS : POLL_MS);
+  }
+  addEventListener("slate:visibility", (e) => {
+    visible = !!e.detail.visible;
+    if (visible) { refresh(); schedule(); scheduleLogs(); }
+    else { clearTimeout(pollTimer); clearTimeout(logsTimer); }
+  });
+  addEventListener("slate:state", (e) => {
+    const s = e.detail ?? {};
+    // Fires for our own writes too (every poll writes the cache), so only a
+    // real change — another frame on this state.json — re-renders.
+    let changed = false;
+    if (!data && s.cache) { data = s.cache; changed = true; }
+    if (Array.isArray(s.open) && s.open.join("\n") !== [...open].join("\n")) { open = new Set(s.open); changed = true; }
+    if (s.folded && JSON.stringify({ ...FOLD_DEFAULTS, ...s.folded }) !== JSON.stringify(folded)) { folded = { ...FOLD_DEFAULTS, ...s.folded }; changed = true; }
+    if (changed) render();
+  });
+  addEventListener("slate:context", (e) => {
+    const prev = ctx.root;
+    ctx = e.detail ?? {};
+    if (ctx.root !== prev) loadWorktrees();
+  });
+  setInterval(() => { if (data && !loading) document.getElementById("stamp").textContent = relativeTime(data.at); }, 5000);
+
+  if (saved0.cache) data = saved0.cache;
+  render();
+  loadWorktrees();
+  refresh().then(schedule);
+</script>
+</body>
+</html>

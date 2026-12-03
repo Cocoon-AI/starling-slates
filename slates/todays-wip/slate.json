@@ -1,0 +1,23 @@
+{
+  "id": "starling.todays-wip",
+  "version": "1.5.3",
+  "apiVersion": 11,
+  "name": "Work in Progress",
+  "description": "Every agent session you messaged, day by day, as a to-do list",
+  "icon": "list-checks",
+  "context": "app",
+  "keepAlive": true,
+  "files": [
+    "backend.mjs"
+  ],
+  "backend": {
+    "entry": "backend.mjs",
+    "runtime": "node"
+  },
+  "permissions": {
+    "sessions": [
+      "start",
+      "rename"
+    ]
+  }
+}

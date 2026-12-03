@@ -1,0 +1,671 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Chromium</title>
+<style>
+  html, body { height: 100%; margin: 0; overflow: hidden; }
+  body {
+    background: var(--bg-window); color: var(--text-primary);
+    font: var(--font-size-base, 13px) / 1.3 var(--font-ui, Inter, system-ui, sans-serif);
+  }
+  button { font: inherit; color: inherit; }
+  svg { display: block; }
+  /* Pinned to the frame's viewport: the panel may wrap the slate's markup in
+     elements of its own, which a height: 100% chain would not reach through. */
+  #app { position: fixed; inset: 0; display: flex; flex-direction: column; }
+
+  /* ── Tab strip ── */
+  #tabs {
+    display: flex; align-items: flex-end; gap: 1px; padding: 6px 8px 0;
+    overflow-x: auto; scrollbar-width: none; flex: none;
+  }
+  #tabs::-webkit-scrollbar { display: none; }
+  .tab {
+    position: relative; display: flex; align-items: center; gap: 7px;
+    flex: 0 1 210px; min-width: 64px; height: 30px; padding: 0 4px 0 10px;
+    border-radius: var(--radius-input, 6px) var(--radius-input, 6px) 0 0;
+    color: var(--text-secondary); user-select: none; cursor: default;
+  }
+  .tab:hover { background: color-mix(in srgb, var(--film, currentColor) 6%, transparent); }
+  .tab.on { background: var(--bg-surface); color: var(--text-strong); }
+  .tab .fav { width: 16px; height: 16px; flex: none; display: grid; place-items: center; color: var(--text-muted); }
+  .tab .fav img { width: 16px; height: 16px; object-fit: contain; }
+  .tab .t { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .tab .x { visibility: hidden; }
+  .tab:hover .x, .tab.on .x { visibility: visible; }
+  .spin {
+    width: 12px; height: 12px; border-radius: 50%;
+    border: 2px solid color-mix(in srgb, var(--accent-default) 25%, transparent);
+    border-top-color: var(--accent-default); animation: spin .8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(1turn); } }
+  body.hidden .spin, body.hidden #progress::after { animation-play-state: paused; }
+
+  /* ── Toolbar ── */
+  #bar {
+    display: flex; gap: 2px; align-items: center; padding: 5px 8px; flex: none;
+    background: var(--bg-surface); border-bottom: 1px solid var(--border-subtle);
+  }
+  .ib {
+    width: 28px; height: 28px; flex: none; display: grid; place-items: center; padding: 0;
+    border: 0; border-radius: 50%; background: transparent; color: var(--text-secondary); cursor: pointer;
+  }
+  .ib.sm { width: 20px; height: 20px; }
+  .ib:hover:not(:disabled) { background: color-mix(in srgb, var(--film, currentColor) 9%, transparent); color: var(--text-strong); }
+  .ib:disabled { opacity: .35; cursor: default; }
+  #omni {
+    flex: 1; min-width: 80px; height: 30px; margin: 0 6px; padding: 0 14px; box-sizing: border-box;
+    border: 1px solid transparent; border-radius: 15px; outline: none;
+    background: var(--bg-input); color: var(--text-primary); font: inherit;
+  }
+  #omni:focus { border-color: var(--accent-default); }
+  #omni::placeholder { color: var(--text-muted); }
+
+  /* ── The page ── */
+  #view { position: relative; flex: 1; min-height: 0; overflow: hidden; background: #fff; outline: none; }
+  #screen { position: absolute; left: 0; top: 0; }
+  #sink {
+    position: absolute; left: 0; top: 0; width: 1px; height: 1px; opacity: 0;
+    border: 0; padding: 0; resize: none; pointer-events: none;
+  }
+  #progress { position: absolute; left: 0; right: 0; top: 0; height: 2px; overflow: hidden; display: none; }
+  #progress.on { display: block; }
+  #progress::after {
+    content: ""; position: absolute; top: 0; bottom: 0; width: 30%;
+    background: var(--accent-default); animation: slide 1.1s ease-in-out infinite;
+  }
+  @keyframes slide { from { left: -30%; } to { left: 100%; } }
+  #status {
+    position: absolute; left: 0; bottom: 0; max-width: 60%; padding: 3px 8px;
+    background: var(--bg-raised); color: var(--text-secondary); border: 1px solid var(--border-subtle);
+    border-left: 0; border-bottom: 0; border-radius: 0 var(--radius-sm, 4px) 0 0;
+    font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none;
+  }
+  #status:empty { display: none; }
+
+  /* ── Overlays: start/error card, JS dialogs, <select> popups, the menu ── */
+  #cover {
+    position: absolute; inset: 0; display: grid; place-items: center;
+    background: var(--bg-window); color: var(--text-secondary); text-align: center;
+  }
+  #cover[hidden] { display: none; }
+  #cover .card { max-width: 420px; padding: 24px; display: grid; gap: 12px; justify-items: center; }
+  #cover h2 { margin: 0; font-size: 15px; color: var(--text-strong); font-weight: 600; }
+  #cover p { margin: 0; line-height: 1.5; }
+  .btn {
+    padding: 6px 14px; border-radius: var(--radius-input, 6px); border: 1px solid var(--border-strong);
+    background: var(--bg-raised); color: var(--text-strong); cursor: pointer;
+  }
+  .btn.primary { background: var(--accent-default); border-color: var(--accent-default); color: var(--on-fill, #fff); }
+  .btn:hover { filter: brightness(1.08); }
+
+  #dialog {
+    position: absolute; left: 50%; top: 12px; transform: translateX(-50%); width: min(440px, 90%);
+    padding: 16px; display: grid; gap: 12px; box-sizing: border-box;
+    background: var(--bg-raised); color: var(--text-primary);
+    border: 1px solid var(--border-strong); border-radius: var(--radius-panel, 8px);
+    box-shadow: 0 10px 30px rgb(0 0 0 / .25);
+  }
+  #dialog[hidden] { display: none; }
+  #dialog .msg { white-space: pre-wrap; word-break: break-word; max-height: 40vh; overflow: auto; }
+  #dialog .from { font-size: 12px; color: var(--text-muted); }
+  #dialog input {
+    height: 28px; padding: 0 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-input, 6px);
+    background: var(--bg-input); color: var(--text-primary); font: inherit; outline: none;
+  }
+  #dialog .row { display: flex; gap: 8px; justify-content: flex-end; }
+
+  .pop {
+    position: absolute; z-index: 5; min-width: 120px; max-height: 320px; overflow: auto; padding: 4px 0;
+    background: var(--bg-raised); color: var(--text-primary);
+    border: 1px solid var(--border-strong); border-radius: var(--radius-input, 6px);
+    box-shadow: 0 8px 24px rgb(0 0 0 / .22);
+  }
+  .pop[hidden] { display: none; }
+  .pop .opt { padding: 4px 12px; white-space: nowrap; cursor: default; }
+  .pop .opt.cur, .pop .opt:hover { background: var(--accent-default); color: var(--on-fill, #fff); }
+  .pop .opt.dis { color: var(--text-muted); pointer-events: none; }
+  .pop .grp { padding: 4px 8px; font-weight: 600; color: var(--text-secondary); }
+  .pop .opt.in { padding-left: 22px; }
+  .pop .sep { height: 1px; margin: 4px 0; background: var(--border-subtle); }
+  .pop .note { padding: 4px 12px; font-size: 12px; color: var(--text-muted); }
+  #menu { right: 8px; top: 2px; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="tabs"></div>
+  <div id="bar">
+    <button class="ib" id="back" title="Back" disabled><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M13 8H3M7.5 3.5 3 8l4.5 4.5"/></svg></button>
+    <button class="ib" id="fwd" title="Forward" disabled><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h10M8.5 3.5 13 8l-4.5 4.5"/></svg></button>
+    <button class="ib" id="reload" title="Reload"></button>
+    <input id="omni" spellcheck="false" autocomplete="off" placeholder="Search Google or type a URL">
+    <button class="ib" id="more" title="Menu"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><circle cx="8" cy="3.2" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="8" cy="12.8" r="1.3"/></svg></button>
+  </div>
+  <div id="view">
+    <canvas id="screen" width="1" height="1"></canvas>
+    <textarea id="sink" tabindex="-1" autocomplete="off" autocorrect="off" spellcheck="false"></textarea>
+    <div id="progress"></div>
+    <div id="status"></div>
+    <div id="select" class="pop" hidden></div>
+    <div id="menu" class="pop" hidden></div>
+    <div id="dialog" hidden></div>
+    <div id="cover"><div class="card"><h2>Starting Chromium…</h2></div></div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const view = $("view"), canvas = $("screen"), ctx = canvas.getContext("2d"), sink = $("sink");
+  const omni = $("omni"), cover = $("cover"), dialogEl = $("dialog"), selectEl = $("select"), menuEl = $("menu");
+  const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
+  const ICON = {
+    reload: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v3h-3"/></svg>',
+    stop: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>',
+    close: '<svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M2 2l6 6M8 2 2 8"/></svg>',
+    plus: '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M7 2v10M2 7h10"/></svg>',
+    globe: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="8" cy="8" r="6.3"/><path d="M1.7 8h12.6M8 1.7c-3.2 3.5-3.2 9.1 0 12.6M8 1.7c3.2 3.5 3.2 9.1 0 12.6"/></svg>',
+  };
+
+  let st = { tabs: [], active: null, product: null };
+  let started = false, starting = false, visible = true;
+  let sharp = slate.readState().sharp ?? true;
+  const activeTab = () => st.tabs.find((t) => t.id === st.active);
+
+  // ── Talking to the helper ──────────────────────────────────────────────
+  const call = (op, input) => slate.backend.call(op, input);
+  const quiet = (op, input) => call(op, input).catch((e) => { if (!handleStop(e)) console.warn(op, e.code, e.message); return null; });
+
+  function viewport() {
+    return {
+      width: Math.max(200, Math.floor(view.clientWidth)),
+      height: Math.max(150, Math.floor(view.clientHeight)),
+      dpr: sharp && (devicePixelRatio || 1) > 1 ? 2 : 1,
+    };
+  }
+
+  function showCover(title, body = "", action = null) {
+    cover.hidden = false;
+    const card = document.createElement("div");
+    card.className = "card";
+    card.innerHTML = "<h2></h2>" + (body ? "<p></p>" : "");
+    card.querySelector("h2").textContent = title;
+    if (body) card.querySelector("p").textContent = body;
+    if (action) {
+      const b = document.createElement("button");
+      b.className = "btn primary";
+      b.textContent = action.label;
+      b.onclick = action.run;
+      card.append(b);
+    }
+    cover.replaceChildren(card);
+  }
+
+  const STOPPED = new Set(["backend-stopped", "backend-exited", "browser-gone", "revoked", "disabled", "crash-loop"]);
+  function handleStop(e) {
+    if (!STOPPED.has(e?.code)) return false;
+    started = false;
+    showCover("Chromium stopped", e.message || "", { label: "Restart", run: start });
+    return true;
+  }
+
+  async function start() {
+    if (starting) return;
+    if (!slate.backend) { showCover("Can't run here", "This build of Starling has no slate packages."); return; }
+    starting = true;
+    showCover("Starting Chromium…");
+    try {
+      const r = await call("start", viewport());
+      started = true;
+      cover.hidden = true;
+      applyTabs(r);
+      if (r.frame) drawFrame(r.frame);
+      if (!activeTab()?.url || activeTab().url === "about:blank") focusOmni(); else sink.focus({ preventScroll: true });
+    } catch (e) {
+      const msg = {
+        "not-approved": ["Chromium needs your OK", "This slate runs a helper program that starts a headless Chrome on its own profile. Approve it to browse."],
+        "no-chromium": ["No Chromium found", e.message],
+        "no-runtime": ["Node.js not found", "The helper is a Node program; install Node to run it."],
+      }[e.code] ?? ["Couldn't start Chromium", `${e.message || e} (${e.code || "error"})`];
+      showCover(msg[0], msg[1], { label: "Try again", run: start });
+    } finally {
+      starting = false;
+    }
+  }
+
+  // ── Frames ─────────────────────────────────────────────────────────────
+  let queued = null, drawing = false;
+  function drawFrame(f) { queued = f; if (!drawing) void pump(); }
+  async function pump() {
+    drawing = true;
+    while (queued) {
+      const f = queued; queued = null;
+      const img = new Image();
+      img.src = "data:image/jpeg;base64," + f.data;
+      try { await img.decode(); } catch { continue; }
+      if (canvas.width !== img.naturalWidth || canvas.height !== img.naturalHeight) {
+        canvas.width = img.naturalWidth; canvas.height = img.naturalHeight;
+      }
+      ctx.drawImage(img, 0, 0);
+      canvas.style.width = f.w + "px";
+      canvas.style.height = f.h + "px";
+    }
+    drawing = false;
+  }
+
+  // ── Tabs, toolbar ──────────────────────────────────────────────────────
+  function applyTabs(s) {
+    if (!s) return;
+    st = s;
+    renderTabs();
+    renderBar();
+  }
+
+  function renderTabs() {
+    const strip = $("tabs");
+    const nodes = st.tabs.map((t) => {
+      const el = document.createElement("div");
+      el.className = "tab" + (t.id === st.active ? " on" : "");
+      el.title = t.title || t.url;
+      const fav = document.createElement("span");
+      fav.className = "fav";
+      if (t.loading) fav.innerHTML = '<span class="spin"></span>';
+      else if (t.favicon) { const i = new Image(); i.src = t.favicon; fav.append(i); }
+      else fav.innerHTML = ICON.globe;
+      const label = document.createElement("span");
+      label.className = "t";
+      label.textContent = t.title || (t.url === "about:blank" ? "New Tab" : t.url);
+      const x = document.createElement("button");
+      x.className = "ib sm x";
+      x.title = "Close tab";
+      x.innerHTML = ICON.close;
+      x.onclick = (e) => { e.stopPropagation(); closeTab(t.id); };
+      el.append(fav, label, x);
+      el.onmousedown = (e) => { if (e.button === 1) { e.preventDefault(); closeTab(t.id); } };
+      el.onclick = () => activate(t.id);
+      return el;
+    });
+    const add = document.createElement("button");
+    add.className = "ib";
+    add.title = "New tab";
+    add.innerHTML = ICON.plus;
+    add.style.marginLeft = "4px";
+    add.style.alignSelf = "center";
+    add.onclick = () => newTab();
+    strip.replaceChildren(...nodes, add);
+    slate.setTitle?.(activeTab()?.title ? activeTab().title : "");
+  }
+
+  function renderBar() {
+    const t = activeTab();
+    $("back").disabled = !t?.canBack;
+    $("fwd").disabled = !t?.canForward;
+    const loading = !!t?.loading;
+    $("reload").innerHTML = loading ? ICON.stop : ICON.reload;
+    $("reload").title = loading ? "Stop" : "Reload";
+    $("progress").classList.toggle("on", loading);
+    if (document.activeElement !== omni) omni.value = !t || t.url === "about:blank" ? "" : t.url;
+  }
+
+  function newTab(url) {
+    // Focus the omnibox now, not when the tab exists: typing starts at once.
+    if (!url) { omni.value = ""; omni.focus(); }
+    return quiet("newTab", { url }).then(applyTabs);
+  }
+  const closeTab = (id) => quiet("closeTab", { id }).then(applyTabs);
+  const activate = (id) => { closePops(); return quiet("activate", { id }).then(applyTabs); };
+  function cycle(step) {
+    const i = st.tabs.findIndex((t) => t.id === st.active);
+    const next = st.tabs[(i + step + st.tabs.length) % st.tabs.length];
+    if (next) activate(next.id);
+  }
+
+  $("back").onclick = () => quiet("go", { delta: -1 });
+  $("fwd").onclick = () => quiet("go", { delta: 1 });
+  $("reload").onclick = (e) => activeTab()?.loading ? quiet("stop") : quiet("reload", { ignoreCache: e.shiftKey });
+
+  // ── The omnibox ────────────────────────────────────────────────────────
+  function toUrl(s) {
+    s = s.trim();
+    if (!s) return null;
+    if (/^(localhost|\d{1,3}(\.\d{1,3}){3}|\[[0-9a-f:]+\])(:\d+)?([/?#]|$)/i.test(s)) return "http://" + s;
+    if (/^[a-z][a-z0-9+.-]*:\/\//i.test(s) || /^(about|data|chrome|view-source|javascript|file):/i.test(s)) return s;
+    if (!/\s/.test(s) && /^[^/?#:]+\.[a-z]{2,}(:\d+)?([/?#]|$)/i.test(s)) return "https://" + s;
+    return (st.search || "https://www.google.com/search?q=%s").replace("%s", encodeURIComponent(s));
+  }
+  function focusOmni() { omni.focus(); omni.select(); }
+  // The first click selects the whole address, as Chrome's does; a mouseup
+  // after a plain focus would collapse the selection again.
+  omni.addEventListener("mousedown", (e) => {
+    if (document.activeElement !== omni) { e.preventDefault(); focusOmni(); }
+  });
+  omni.addEventListener("blur", renderBar);
+  omni.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      const url = toUrl(omni.value);
+      if (!url) return;
+      e.preventDefault();
+      (e.metaKey || e.ctrlKey ? newTab(url) : quiet("navigate", { url }));
+      sink.focus({ preventScroll: true });
+    } else if (e.key === "Escape") {
+      omni.value = "";
+      renderBar();
+      sink.focus({ preventScroll: true });
+    } else if (shortcut(e)) {
+      e.preventDefault();
+    }
+  });
+
+  // ── Mouse ──────────────────────────────────────────────────────────────
+  const mods = (e) => (e.altKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.metaKey ? 4 : 0) | (e.shiftKey ? 8 : 0);
+  const BUTTON = ["left", "middle", "right", "back", "forward"];
+  const heldButton = (b) => (b & 1 ? "left" : b & 2 ? "right" : b & 4 ? "middle" : "none");
+  function at(e) {
+    const r = view.getBoundingClientRect();
+    return { x: Math.round(e.clientX - r.left), y: Math.round(e.clientY - r.top) };
+  }
+
+  // Moves and wheels are coalesced: one in flight, the latest waiting.
+  let moveNext = null, moveBusy = false;
+  function sendMove(m) { moveNext = m; if (!moveBusy) void pumpMoves(); }
+  async function pumpMoves() {
+    moveBusy = true;
+    while (moveNext) { const m = moveNext; moveNext = null; await quiet("mouse", m); }
+    moveBusy = false;
+  }
+  let wheel = null, wheelBusy = false;
+  async function pumpWheel() {
+    wheelBusy = true;
+    while (wheel) { const w = wheel; wheel = null; await quiet("mouse", w); }
+    wheelBusy = false;
+  }
+
+  let dragging = false;
+  view.addEventListener("mousedown", (e) => {
+    if (!started || e.target !== canvas && e.target !== view) return;
+    e.preventDefault();
+    closePops();
+    sink.focus({ preventScroll: true });
+    dragging = true;
+    moveNext = null;
+    const button = BUTTON[e.button] ?? "left";
+    // Back/forward mouse buttons navigate, as they do in Chrome.
+    if (button === "back" || button === "forward") { quiet("go", { delta: button === "back" ? -1 : 1 }); return; }
+    quiet("mouse", { type: "mousePressed", ...at(e), button, buttons: e.buttons, clickCount: e.detail || 1, modifiers: mods(e) })
+      .then((r) => { if (r?.select) openSelect(r.select); });
+  });
+  addEventListener("mousemove", (e) => {
+    if (!started) return;
+    const inView = e.target === canvas || e.target === view;
+    if (!dragging && !inView) return;
+    sendMove({ type: "mouseMoved", ...at(e), button: heldButton(e.buttons), buttons: e.buttons, modifiers: mods(e) });
+  });
+  addEventListener("mouseup", (e) => {
+    if (!dragging) return;
+    dragging = false;
+    moveNext = null;
+    const button = BUTTON[e.button] ?? "left";
+    if (button === "back" || button === "forward") return;
+    quiet("mouse", { type: "mouseReleased", ...at(e), button, buttons: e.buttons, clickCount: e.detail || 1, modifiers: mods(e) });
+  });
+  view.addEventListener("mouseleave", () => { $("status").textContent = ""; });
+  view.addEventListener("contextmenu", (e) => e.preventDefault());
+  view.addEventListener("wheel", (e) => {
+    if (!started || (e.target !== canvas && e.target !== view)) return;
+    e.preventDefault();
+    const k = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? view.clientHeight : 1;
+    const p = at(e);
+    wheel = wheel
+      ? { ...wheel, ...p, deltaX: wheel.deltaX + e.deltaX * k, deltaY: wheel.deltaY + e.deltaY * k }
+      : { type: "mouseWheel", ...p, deltaX: e.deltaX * k, deltaY: e.deltaY * k, modifiers: mods(e) };
+    if (!wheelBusy) void pumpWheel();
+  }, { passive: false });
+
+  // ── Keyboard: a hidden textarea is the input sink, so paste and IME work ─
+  function macCommand(e) {
+    const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    const sel = e.shiftKey ? "AndModifySelection" : "";
+    if (e.metaKey && !e.altKey && !e.ctrlKey) {
+      if (k === "a") return "selectAll";
+      if (k === "z") return e.shiftKey ? "redo" : "undo";
+      if (k === "x") return "cut";
+      if (k === "c") return "copy";
+      if (k === "Backspace") return "deleteToBeginningOfLine";
+      const m = { ArrowLeft: "moveToBeginningOfLine", ArrowRight: "moveToEndOfLine",
+        ArrowUp: "moveToBeginningOfDocument", ArrowDown: "moveToEndOfDocument" }[k];
+      if (m) return m + sel;
+    }
+    if (e.altKey && !e.metaKey && !e.ctrlKey) {
+      if (k === "Backspace") return "deleteWordBackward";
+      if (k === "Delete") return "deleteWordForward";
+      const m = { ArrowLeft: "moveWordLeft", ArrowRight: "moveWordRight" }[k];
+      if (m) return m + sel;
+    }
+    return null;
+  }
+
+  function keyInput(e, up) {
+    const printable = e.key.length === 1 && !e.ctrlKey && !e.metaKey;
+    const text = up ? undefined : printable ? e.key : e.key === "Enter" ? "\r" : undefined;
+    const command = !up && isMac ? macCommand(e) : null;
+    return {
+      type: up ? "keyUp" : text ? "keyDown" : "rawKeyDown",
+      key: e.key, code: e.code, keyCode: e.keyCode, location: e.location, text,
+      modifiers: mods(e), autoRepeat: e.repeat, commands: command ? [command] : undefined,
+    };
+  }
+
+  function shortcut(e) {
+    const accel = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+    const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    if (accel && !e.altKey) {
+      if (k === "l") { focusOmni(); return true; }
+      if (k === "t") { newTab(); return true; }
+      if (k === "w") { if (st.active) closeTab(st.active); return true; }
+      if (k === "r") { quiet("reload", { ignoreCache: e.shiftKey }); return true; }
+      if (k === "[") { quiet("go", { delta: -1 }); return true; }
+      if (k === "]") { quiet("go", { delta: 1 }); return true; }
+      if (/^[1-9]$/.test(k)) { const t = k === "9" ? st.tabs.at(-1) : st.tabs[+k - 1]; if (t) activate(t.id); return true; }
+    }
+    if (e.ctrlKey && e.key === "Tab") { cycle(e.shiftKey ? -1 : 1); return true; }
+    if (!isMac && e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+      quiet("go", { delta: e.key === "ArrowLeft" ? -1 : 1 }); return true;
+    }
+    if (e.key === "F5") { quiet("reload", { ignoreCache: e.ctrlKey || e.shiftKey }); return true; }
+    return false;
+  }
+
+  let composing = false;
+  sink.addEventListener("compositionstart", () => { composing = true; });
+  sink.addEventListener("compositionend", (e) => {
+    composing = false;
+    if (e.data) quiet("insertText", { text: e.data });
+    sink.value = "";
+  });
+  sink.addEventListener("input", () => { if (!composing) sink.value = ""; });
+  sink.addEventListener("paste", (e) => {
+    e.preventDefault();
+    const text = e.clipboardData?.getData("text/plain");
+    if (text) quiet("insertText", { text });
+  });
+  sink.addEventListener("keydown", (e) => {
+    if (!started || composing || e.isComposing || e.keyCode === 229 || e.key === "Dead") return;
+    if (selectEl.hidden === false && selectKey(e)) return;
+    if (shortcut(e)) { e.preventDefault(); return; }
+    const accel = isMac ? e.metaKey : e.ctrlKey;
+    const k = e.key.toLowerCase();
+    // Leave the paste to the browser: it fires `paste` on the sink with the text.
+    if (accel && k === "v" && !e.altKey) return;
+    e.preventDefault();
+    if (accel && (k === "c" || k === "x") && !e.altKey && !e.shiftKey) {
+      call("copySelection").then((text) => { if (text) slate.copy(text); }).catch(() => {});
+    }
+    quiet("key", keyInput(e, false));
+  });
+  sink.addEventListener("keyup", (e) => {
+    if (!started || composing || e.isComposing || e.keyCode === 229 || e.key === "Dead") return;
+    e.preventDefault();
+    quiet("key", keyInput(e, true));
+  });
+  // Shortcuts work wherever focus is in the slate (the tab strip, a button).
+  addEventListener("keydown", (e) => {
+    if (e.target === sink || e.target === omni || !started) return;
+    if (shortcut(e)) e.preventDefault();
+  });
+
+  // ── <select> popups (headless Chromium draws none) ─────────────────────
+  let sel = null;
+  function openSelect(s) {
+    sel = { ...s, cur: s.selected };
+    const rows = [];
+    let group = null;
+    s.options.forEach((o, i) => {
+      if (o.group && o.group !== group) {
+        const g = document.createElement("div");
+        g.className = "grp"; g.textContent = o.group; rows.push(g);
+      }
+      group = o.group;
+      const el = document.createElement("div");
+      el.className = "opt" + (o.disabled ? " dis" : "") + (o.group ? " in" : "") + (i === s.selected ? " cur" : "");
+      el.textContent = o.label || " ";
+      el.dataset.i = i;
+      el.onmousedown = (e) => { e.preventDefault(); pick(i); };
+      el.onmouseenter = () => mark(i);
+      rows.push(el);
+    });
+    selectEl.replaceChildren(...rows);
+    selectEl.hidden = false;
+    selectEl.style.minWidth = Math.max(120, s.w) + "px";
+    selectEl.style.left = Math.max(0, Math.min(s.x, view.clientWidth - selectEl.offsetWidth)) + "px";
+    const below = s.y + s.h + 2, above = s.y - selectEl.offsetHeight - 2;
+    selectEl.style.top = (below + selectEl.offsetHeight > view.clientHeight && above >= 0 ? above : below) + "px";
+    selectEl.querySelector(".cur")?.scrollIntoView({ block: "nearest" });
+    sink.focus({ preventScroll: true });
+  }
+  function mark(i) {
+    if (!sel) return;
+    sel.cur = i;
+    for (const el of selectEl.querySelectorAll(".opt")) el.classList.toggle("cur", +el.dataset.i === i);
+    selectEl.querySelector(".cur")?.scrollIntoView({ block: "nearest" });
+  }
+  function pick(i) {
+    if (sel && i !== sel.selected) quiet("selectOption", { index: i });
+    closePops();
+  }
+  function selectKey(e) {
+    if (!sel) return false;
+    const enabled = sel.options.map((o, i) => (o.disabled ? -1 : i)).filter((i) => i >= 0);
+    const at = enabled.indexOf(sel.cur);
+    if (e.key === "ArrowDown") mark(enabled[Math.min(enabled.length - 1, at + 1)] ?? sel.cur);
+    else if (e.key === "ArrowUp") mark(enabled[Math.max(0, at - 1)] ?? sel.cur);
+    else if (e.key === "Enter" || e.key === " ") pick(sel.cur);
+    else if (e.key === "Escape" || e.key === "Tab") closePops();
+    else return false;
+    e.preventDefault();
+    return true;
+  }
+  function closePops() {
+    sel = null;
+    selectEl.hidden = true;
+    menuEl.hidden = true;
+  }
+  addEventListener("mousedown", (e) => {
+    if (!selectEl.contains(e.target) && !menuEl.contains(e.target) && e.target.closest("#more") === null) closePops();
+  }, true);
+
+  // ── The menu ───────────────────────────────────────────────────────────
+  function openMenu() {
+    if (!menuEl.hidden) { closePops(); return; }
+    const item = (label, run) => {
+      const el = document.createElement("div");
+      el.className = "opt"; el.textContent = label;
+      el.onmousedown = (e) => { e.preventDefault(); closePops(); run(); };
+      return el;
+    };
+    const sep = () => Object.assign(document.createElement("div"), { className: "sep" });
+    const note = Object.assign(document.createElement("div"), { className: "note", textContent: st.product ?? "Chromium" });
+    menuEl.replaceChildren(
+      item("New tab", () => newTab()),
+      item((sharp ? "✓ " : "    ") + "Sharp rendering (HiDPI)", () => {
+        sharp = !sharp;
+        slate.writeState("sharp", sharp);
+        if (started) quiet("resize", viewport());
+      }),
+      sep(),
+      item("Restart browser", async () => { started = false; showCover("Restarting…"); await quiet("restart"); start(); }),
+      sep(), note,
+    );
+    menuEl.hidden = false;
+  }
+  $("more").onclick = openMenu;
+
+  // ── JavaScript dialogs ─────────────────────────────────────────────────
+  function showDialog(d) {
+    if (!d) { dialogEl.hidden = true; return; }
+    const host = (() => { try { return new URL(activeTab()?.url).host; } catch { return ""; } })();
+    dialogEl.replaceChildren();
+    const from = Object.assign(document.createElement("div"), { className: "from", textContent: host ? `${host} says` : "This page says" });
+    const msg = Object.assign(document.createElement("div"), { className: "msg",
+      textContent: d.type === "beforeunload" ? "Leave site? Changes you made may not be saved." : d.message });
+    dialogEl.append(from, msg);
+    let input = null;
+    if (d.type === "prompt") {
+      input = Object.assign(document.createElement("input"), { value: d.defaultPrompt ?? "" });
+      dialogEl.append(input);
+    }
+    const answer = (accept) => { dialogEl.hidden = true; quiet("dialog", { accept, text: input?.value ?? "" }); sink.focus({ preventScroll: true }); };
+    const row = Object.assign(document.createElement("div"), { className: "row" });
+    if (d.type !== "alert") {
+      const no = Object.assign(document.createElement("button"), { className: "btn", textContent: d.type === "beforeunload" ? "Stay" : "Cancel" });
+      no.onclick = () => answer(false);
+      row.append(no);
+    }
+    const ok = Object.assign(document.createElement("button"), { className: "btn primary", textContent: d.type === "beforeunload" ? "Leave" : "OK" });
+    ok.onclick = () => answer(true);
+    row.append(ok);
+    dialogEl.append(row);
+    dialogEl.onkeydown = (e) => { if (e.key === "Enter") answer(true); if (e.key === "Escape") answer(false); };
+    dialogEl.hidden = false;
+    (input ?? ok).focus();
+  }
+
+  // ── Events from the helper ─────────────────────────────────────────────
+  if (slate.backend) {
+    slate.backend.on("frame", drawFrame);
+    slate.backend.on("tabs", applyTabs);
+    slate.backend.on("hover", (h) => {
+      if (!dragging) view.style.cursor = h.cursor === "auto" ? "default" : h.cursor;
+      $("status").textContent = h.href || "";
+    });
+    slate.backend.on("dialog", showDialog);
+    slate.backend.on("download", (d) => {
+      if (d.state === "started") slate.notify("Downloading", { body: d.name });
+      else if (d.state === "completed") slate.notify("Downloaded", { body: `${d.name} → ${d.dir}` });
+      else slate.notify("Download failed", { body: d.name });
+    });
+    slate.backend.on("browser", (b) => {
+      if (b?.state === "stopped" && started) handleStop({ code: "browser-gone", message: "The browser process ended." });
+    });
+  }
+
+  // ── Size and visibility ────────────────────────────────────────────────
+  let resizeTimer = null;
+  new ResizeObserver(() => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => { if (started) quiet("resize", viewport()); }, 120);
+  }).observe(view);
+
+  addEventListener("slate:visibility", (e) => {
+    visible = e.detail.visible;
+    document.body.classList.toggle("hidden", !visible);
+    if (started) quiet("visible", { visible });
+    else if (visible && !starting) start();
+  });
+
+  start();
+})();
+</script>
+</body>
+</html>

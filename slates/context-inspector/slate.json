@@ -1,0 +1,11 @@
+{
+  "id": "starling.context-inspector",
+  "version": "1.0.0",
+  "apiVersion": 11,
+  "name": "Context Inspector",
+  "description": "What Claude Code, Codex and Muse load in each of your repos: instructions, skills, plugins, MCP servers, hooks and memory, to browse and edit",
+  "icon": "ph:stack",
+  "files": ["backend.mjs"],
+  "backend": { "entry": "backend.mjs", "runtime": "node" },
+  "permissions": { "sessions": ["start"] }
+}

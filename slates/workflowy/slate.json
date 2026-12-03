@@ -1,0 +1,30 @@
+{
+  "id": "starling.workflowy",
+  "version": "1.0.0",
+  "apiVersion": 21,
+  "name": "Workflowy",
+  "description": "Your Workflowy outline, editable with Workflowy's keys; hand a subtree to an agent",
+  "icon": "ph:tree-structure",
+  "context": "app",
+  "keepAlive": true,
+  "sidebar": {
+    "surfaces": [
+      "desktop"
+    ],
+    "settings": [
+      {
+        "key": "apiKey",
+        "label": "Workflowy API key",
+        "type": "secret",
+        "help": "From workflowy.com/api-key. Kept in your OS credential store; only this slate's helper program reads it."
+      }
+    ]
+  },
+  "files": [
+    "backend.mjs"
+  ],
+  "backend": {
+    "entry": "backend.mjs",
+    "runtime": "node"
+  }
+}

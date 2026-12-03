@@ -12,7 +12,7 @@
  * draws but cannot run its helper on that release, so the catalog refuses it.
  * Bump by hand when a Starling release raises SLATE_API_VERSION.
  */
-export const SLATE_API_VERSION = 11;
+export const SLATE_API_VERSION = 21;
 
 /** Per-file cap and per-slate file count (slate_share.rs MAX_FILE, MAX_DECLARED_FILES). */
 export const MAX_FILE_BYTES = 2 * 1024 * 1024;

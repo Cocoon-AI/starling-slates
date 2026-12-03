@@ -13,6 +13,7 @@ merged.
 | [Chromium](slates/chromium) | A Chromium browser: your Chrome, headless, on a profile of its own |
 | [Context Inspector](slates/context-inspector) | What Claude Code, Codex and Muse load in each of your repos, to browse and edit |
 | [Docker](slates/docker) | Every Docker Compose project and container on this machine: start, stop, read logs |
+| [Workflowy](slates/workflowy) | Your Workflowy outline, editable with Workflowy's keys; hand a subtree to an agent |
 
 ## Use it in Starling
 

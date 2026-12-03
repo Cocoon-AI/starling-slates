@@ -1,0 +1,2178 @@
+<title>Workflowy</title>
+<div class="wf">
+  <header id="bar" hidden>
+    <!-- Workflowy's trail: Home, then each bullet above this page. -->
+    <nav id="trail" class="wf-trail" aria-label="Where you are"></nav>
+    <label id="searchBox" class="wf-searchbar" hidden>
+      <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input id="q" placeholder="Search this page" spellcheck="false" autocomplete="off">
+      <kbd>esc</kbd>
+    </label>
+    <button class="wf-icon" id="searchBtn"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button>
+    <span class="wf-streamer" id="streamerChip" hidden title="Streamer mode is on: names of the projects it hides are masked"><svg viewBox="0 0 24 24"><path d="M3 3l18 18"/><path d="M10.6 5.1A9.8 9.8 0 0 1 12 5c6 0 9.5 7 9.5 7a17 17 0 0 1-2.6 3.4M6.6 6.6C3.9 8.4 2.5 12 2.5 12s3.5 7 9.5 7a9.6 9.6 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg></span>
+    <button class="wf-status" id="sync"><span class="wf-dot"></span><span id="syncText"></span></button>
+    <button class="wf-icon" id="moreBtn" title="More" aria-haspopup="menu"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg></button>
+  </header>
+
+  <!-- The ⋯ menu and Workflowy's bullet menu: drawn here, placed on open. -->
+  <div id="moreMenu" class="wf-menu" role="menu" hidden>
+    <button class="wf-mi" id="miDone" role="menuitemcheckbox"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 5-5.5"/></svg>Show completed<kbd id="kDone"></kbd></button>
+    <button class="wf-mi" id="miReload" role="menuitem"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>Reload from Workflowy</button>
+    <button class="wf-mi" id="miKeys" role="menuitem"><svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg>Keyboard shortcuts<kbd id="kKeys"></kbd></button>
+    <hr>
+    <button class="wf-mi" id="miSettings" role="menuitem"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>Tab settings: API key</button>
+  </div>
+  <div id="bulletMenu" class="wf-menu" role="menu" hidden></div>
+
+  <div id="notice" class="wf-notice" hidden>
+    <span id="noticeText"></span>
+    <button id="noticeAct" class="wf-textbtn" hidden></button>
+    <button id="noticeAlt" class="wf-textbtn" hidden></button>
+  </div>
+
+  <!-- No <form>s anywhere: the frame is sandboxed without allow-forms, so a
+       submit event never fires. Enter and clicks are wired directly. -->
+  <section id="setup" class="wf-first" hidden>
+    <div class="wf-mark" aria-hidden="true"><i></i></div>
+    <h2 id="setupTitle">Your Workflowy, right here</h2>
+    <p id="setupLead"></p>
+    <ol class="wf-steps" id="setupSteps">
+      <li><span class="wf-n">1</span><div><b>Get an API key</b><span>workflowy.com/api-key — copy the key it shows you</span></div></li>
+      <li><span class="wf-n">2</span><div><b>Paste it into this tab's settings</b><span>Right-click the tab, or use the button below</span></div></li>
+    </ol>
+    <button class="wf-primary" id="setupOpen">Open tab settings</button>
+    <button class="wf-primary" id="takeoverBtn" hidden>Use Workflowy here</button>
+    <p class="wf-fine" id="setupNote"></p>
+  </section>
+
+  <main id="page" class="wf-page" hidden></main>
+
+  <aside id="help" class="wf-help" hidden>
+    <div class="wf-help-head">Keyboard <button class="wf-textbtn" id="helpClose">Close</button></div>
+    <dl id="helpKeys"></dl>
+  </aside>
+</div>
+
+<style>
+  [hidden] { display: none !important; }   /* the kit's .cf-card display outranks the attribute */
+  :root {
+    --wf-font: var(--font-ui);
+    --wf-size: 15px;
+    --wf-code: var(--font-mono);
+    --wf-film: color-mix(in srgb, var(--text-primary) 7%, transparent);
+  }
+  #__cf_root { padding: 0; }
+  .wf { min-height: 100vh; }
+  .wf svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2;
+    stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+  /* ---- chrome: the app's UI face, small and quiet ---- */
+  #bar {
+    position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 2px; height: 36px; box-sizing: border-box;
+    padding: 0 6px 0 8px; background: var(--bg-surface); border-bottom: 1px solid color-mix(in srgb, var(--border-subtle) 70%, transparent);
+    font: 12px/1.4 var(--font-ui); color: var(--text-secondary);
+  }
+  .wf-spacer { flex: 1; }
+  .wf-icon, .wf-textbtn, .wf-sync, .wf-crumb {
+    all: unset; box-sizing: border-box; cursor: pointer; border-radius: var(--radius-sm);
+    display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;
+  }
+  .wf-icon { width: 26px; height: 26px; justify-content: center; color: var(--text-muted); }
+  .wf-icon:focus-visible, .wf-mi:focus-visible, .wf-crumb:focus-visible, .wf-status:focus-visible, .wf-primary:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--accent-default) 55%, transparent); outline-offset: 1px; }
+
+  /* the trail: Home, then the bullets above this page */
+  .wf-trail { flex: 1; min-width: 0; display: flex; align-items: center; gap: 1px; white-space: nowrap; overflow: hidden; }
+  .wf-crumb { padding: 2px 4px; color: var(--text-secondary); min-width: 0; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; }
+  .wf-crumb.wf-home { flex: none; padding: 4px; }
+  .wf-crumb[aria-current="page"] { color: var(--text-strong); }
+  .wf-trail .wf-sep { color: var(--text-muted); opacity: .7; flex: none; }
+
+  /* search: an icon until it is used, then the bar */
+  .wf-searchbar { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px; margin-right: 2px;
+    border-radius: var(--radius-input); background: var(--bg-raised); color: var(--text-muted); }
+  .wf-searchbar svg { width: 12px; height: 12px; }
+  .wf-searchbar input { flex: 1; min-width: 0; font: inherit; color: var(--text-primary); background: none; border: 0; outline: none; padding: 0; }
+  .wf-searchbar kbd { font: 11px var(--font-ui); color: var(--text-muted); }
+
+  /* sync: a dot; words only when something needs you */
+  .wf-status { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 7px;
+    border-radius: var(--radius-sm); font-size: 11.5px; color: var(--status-error); cursor: default; min-width: 0; }
+  .wf-status .wf-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--status-success, #4d7a41); opacity: .7; }
+  .wf-status[data-status="busy"] .wf-dot { background: var(--accent-default); opacity: 1; animation: wf-breathe 1.2s ease-in-out infinite; }
+  .wf-status[data-status="error"] { cursor: pointer; }
+  .wf-status[data-status="error"] .wf-dot { background: var(--status-error); opacity: 1; }
+  .wf-status #syncText { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .wf-status #syncText:empty { display: none; }
+  @keyframes wf-breathe { 50% { opacity: .25; } }
+  @media (prefers-reduced-motion: reduce) { .wf-status[data-status="busy"] .wf-dot { animation: none; } }
+
+  /* menus: the ⋯ menu and Workflowy's bullet menu */
+  .wf-menu { position: fixed; z-index: 6; min-width: 210px; max-width: calc(100vw - 16px); padding: 5px; box-sizing: border-box;
+    background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 8px;
+    box-shadow: 0 10px 28px color-mix(in srgb, #000 16%, transparent); font: 12.5px/1.3 var(--font-ui); }
+  .wf-mi { all: unset; box-sizing: border-box; width: 100%; display: flex; align-items: center; gap: 8px; padding: 5px 8px;
+    border-radius: 5px; color: var(--text-primary); cursor: pointer; }
+  .wf-mi:hover { background: var(--wf-film); }
+  .wf-mi svg { color: var(--text-secondary); }
+  .wf-mi kbd { margin-left: auto; padding-left: 12px; font: 11px var(--font-ui); color: var(--text-muted); }
+  .wf-mi[aria-checked="true"] svg { color: var(--accent-default); }
+  .wf-mi.wf-agent, .wf-mi.wf-agent svg { color: var(--accent-default); }
+  .wf-mi.wf-danger, .wf-mi.wf-danger svg { color: var(--status-error); }
+  .wf-mi[disabled] { opacity: .45; pointer-events: none; }
+  .wf-menu hr { border: 0; border-top: 1px solid color-mix(in srgb, var(--border-subtle) 70%, transparent); margin: 4px 2px; }
+  .wf-icon:hover, .wf-crumb:hover { color: var(--text-primary); background: var(--wf-film); }
+  .wf-icon[aria-pressed="true"] { color: var(--accent-default); }
+  .wf-streamer { display: inline-flex; align-items: center; padding: 4px 6px; color: var(--accent-default); }
+  .wf-masked { cursor: default; }
+  .wf-textbtn { color: var(--accent-default); padding: 0 4px; }
+  .wf-textbtn:hover { text-decoration: underline; }
+  .wf-notice {
+    display: flex; align-items: center; gap: 8px; margin: 8px 12px 0; padding: 6px 10px;
+    font: 12px/1.4 var(--font-ui); color: var(--text-secondary);
+    border-left: 2px solid var(--status-info); background: color-mix(in srgb, var(--status-info) 7%, transparent);
+  }
+  .wf-notice[data-status="error"] { border-color: var(--status-error); background: color-mix(in srgb, var(--status-error) 7%, transparent); }
+  .wf-notice[data-status="warn"] { border-color: var(--status-warn); background: color-mix(in srgb, var(--status-warn) 8%, transparent); }
+  /* first run: what this is, the two steps, the one button */
+  .wf-first { min-height: calc(100vh - 32px); box-sizing: border-box; display: grid; align-content: center; justify-items: center;
+    padding: 24px 18px 48px; text-align: center; font: 13px/1.5 var(--font-ui); color: var(--text-secondary); }
+  .wf-mark { position: relative; width: 44px; height: 44px; margin-bottom: 14px; border-radius: 50%;
+    background: color-mix(in srgb, var(--text-primary) 10%, transparent); }
+  .wf-mark i { position: absolute; inset: 17px; border-radius: 50%; background: var(--text-primary); }
+  .wf-first h2 { margin: 0 0 6px; font: 600 19px/1.25 var(--wf-font); color: var(--text-strong); }
+  .wf-first > p { margin: 0 0 16px; max-width: 300px; }
+  .wf-steps { list-style: none; margin: 0 0 18px; padding: 0; width: 100%; max-width: 320px; display: grid; gap: 8px; text-align: left; }
+  .wf-steps li { display: flex; gap: 10px; align-items: flex-start; padding: 9px 10px; border-radius: 8px;
+    border: 1px solid color-mix(in srgb, var(--border-subtle) 70%, transparent); background: var(--bg-surface); }
+  .wf-steps b { display: block; color: var(--text-strong); font-weight: 600; }
+  .wf-steps span:not(.wf-n) { font-size: 12px; }
+  .wf-n { flex: none; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center;
+    font: 600 11px/1 var(--font-ui); color: var(--accent-default); background: color-mix(in srgb, var(--accent-default) 12%, transparent); }
+  .wf-primary { all: unset; box-sizing: border-box; cursor: pointer; padding: 6px 14px; border-radius: 6px;
+    background: var(--text-strong); color: var(--bg-surface); font: 600 12.5px/1.4 var(--font-ui); }
+  .wf-primary:hover { opacity: .88; }
+  .wf-fine { margin: 14px 0 0; max-width: 270px; font-size: 11.5px; color: var(--text-muted); }
+  .wf-fine:empty { display: none; }
+  .wf-info { cursor: help; color: var(--text-muted); font-weight: normal; }
+  .wf-input {
+    font: inherit; color: var(--text-primary); background: var(--bg-input);
+    border: 1px solid var(--border-subtle); border-radius: var(--radius-input);
+    padding: 4px 8px; min-width: 0; flex: 1; outline: none;
+  }
+  .wf-input:focus { border-color: var(--accent-default); }
+  .wf-help {
+    position: fixed; right: 8px; top: 42px; z-index: 5; width: 330px; max-height: calc(100vh - 60px); overflow: auto;
+    background: var(--bg-raised); border: 1px solid var(--border-subtle); border-radius: var(--radius-panel);
+    box-shadow: 0 8px 24px color-mix(in srgb, #000 18%, transparent);
+    padding: 10px 12px; font: 12px/1.5 var(--font-ui); color: var(--text-secondary);
+  }
+  .wf-help-head { display: flex; justify-content: space-between; color: var(--text-strong); font-weight: 600; margin-bottom: 6px; }
+  .wf-help dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin: 0; }
+  .wf-help dt { font-family: var(--font-mono); font-size: 11px; color: var(--text-primary); }
+  .wf-help dd { margin: 0; }
+
+  /* ---- the outline: your agent-session reading type ---- */
+  .wf-page {
+    padding: 14px 20px 40vh 12px; font-family: var(--wf-font); font-size: var(--wf-size);
+    line-height: 1.55; color: var(--text-primary);
+  }
+  .wf-crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin: 0 0 6px 22px;
+    font: 12px/1.4 var(--font-ui); color: var(--text-muted); }
+  .wf-crumb { padding: 1px 4px; color: var(--text-muted); max-width: 240px; overflow: hidden; text-overflow: ellipsis; }
+  .wf-sep { color: var(--text-muted); opacity: .6; }
+  .wf-title { margin: 0 0 6px 22px; font-size: 1.7em; font-weight: 600; line-height: 1.25;
+    color: var(--text-strong); outline: none; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .wf-title.wf-static { cursor: default; }
+  .wf-title-note { margin: -2px 0 10px 22px !important; }
+
+  .wf-kids { margin-left: 11px; padding-left: 11px; border-left: 1px solid var(--border-subtle); }
+  .wf-top { margin-left: 0; padding-left: 20px; border-left: 0; }
+  .wf-line { position: relative; display: flex; align-items: flex-start; }
+  .wf-arrow {
+    position: absolute; left: -20px; top: 0; width: 18px; height: 1.55em;
+    display: flex; align-items: center; justify-content: center;
+    color: var(--text-muted); opacity: 0; cursor: pointer; transition: opacity .1s, transform .12s;
+  }
+  .wf-arrow svg { width: 12px; height: 12px; stroke-width: 2.5; }
+  .wf-line:hover > .wf-arrow.wf-can { opacity: 1; }
+  .wf-open > .wf-line > .wf-arrow { transform: rotate(90deg); }
+  .wf-bullet, .wf-check {
+    position: relative; flex: none; width: 22px; height: 1.55em;
+    display: flex; align-items: center; justify-content: center; cursor: pointer;
+  }
+  .wf-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--text-secondary); opacity: .75; }
+  .wf-closed > .wf-line > .wf-bullet::before {
+    content: ""; position: absolute; width: 17px; height: 17px; border-radius: 50%;
+    background: color-mix(in srgb, var(--text-primary) 13%, transparent);
+  }
+  .wf-line { border-radius: var(--radius-sm); }
+  .wf-line:hover { background: var(--wf-film); }
+  .wf-line:hover > .wf-bullet .wf-dot, .wf-bullet[aria-expanded="true"] .wf-dot { background: var(--accent-default); opacity: 1; }
+  .wf-nodot { cursor: default; }
+  .wf-num { font-size: .85em; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+  .wf-check::after {
+    content: ""; width: 12px; height: 12px; box-sizing: border-box;
+    border: 1.5px solid var(--text-muted); border-radius: 3px;
+  }
+  .wf-done > .wf-line > .wf-check::after {
+    background: var(--accent-default); border-color: var(--accent-default);
+    box-shadow: inset 0 0 0 2px var(--bg-surface);
+  }
+  .wf-name {
+    flex: 1; min-width: 0; min-height: 1.55em; outline: none; padding: 0 2px;
+    white-space: pre-wrap; overflow-wrap: anywhere; caret-color: var(--accent-default);
+  }
+  .wf-name a { color: var(--accent-default); text-decoration: underline; text-underline-offset: 2px; }
+  .wf-name code, .wf-title code {
+    font-family: var(--wf-code); font-size: .92em; padding: 0 3px;
+    background: var(--agent-code-bg); color: var(--agent-code-fg); border-radius: var(--radius-chip);
+  }
+  .wf-name time, .wf-title time {
+    padding: 0 4px; border-radius: var(--radius-chip); font-size: .9em; white-space: nowrap;
+    color: var(--accent-default); background: color-mix(in srgb, var(--accent-default) 11%, transparent);
+  }
+  .wf-note {
+    margin: 0 0 3px 24px; font-size: .86em; line-height: 1.45; color: var(--text-muted);
+    white-space: pre-wrap; overflow-wrap: anywhere; outline: none; min-height: 1.45em;
+  }
+  /* the row's own button: a new agent session with this bullet, on hover */
+  .wf-tool { all: unset; flex: none; cursor: pointer; display: inline-flex; align-items: center; height: 1.55em;
+    padding: 0 5px; margin-left: 4px; border-radius: var(--radius-sm); color: var(--text-muted); opacity: 0; }
+  .wf-line:hover .wf-tool, .wf-tool:focus-visible { opacity: 1; }
+  .wf-tool:hover { color: var(--accent-default); background: var(--wf-film); }
+  .wf-tool svg { width: 13px; height: 13px; }
+  .wf-titlerow { display: flex; align-items: flex-start; gap: 4px; }
+  .wf-titlerow .wf-title { flex: 1; min-width: 0; }
+  .wf-empty-state { margin: 8px 0 0 22px; font: 13px/1.5 var(--font-ui); color: var(--text-muted);
+    display: flex; align-items: center; gap: 10px; }
+
+  .wf-done > .wf-line > .wf-name { text-decoration: line-through; color: var(--text-muted); }
+  .wf-done > .wf-note, .wf-done > .wf-kids { opacity: .55; }
+  .wf-item[data-layout="h1"] > .wf-line { font-size: 1.45em; font-weight: 600; color: var(--text-strong); }
+  .wf-item[data-layout="h2"] > .wf-line { font-size: 1.25em; font-weight: 600; color: var(--text-strong); }
+  .wf-item[data-layout="h3"] > .wf-line { font-size: 1.1em; font-weight: 600; color: var(--text-strong); }
+  .wf-item[data-layout="code-block"] > .wf-line > .wf-name {
+    font-family: var(--wf-code); font-size: .92em; padding: 3px 8px; margin: 2px 0;
+    background: var(--agent-code-bg); color: var(--agent-code-fg); border-radius: var(--radius-input);
+  }
+  .wf-item[data-layout="quote-block"] > .wf-line > .wf-name {
+    font-style: italic; color: var(--text-secondary); border-left: 3px solid var(--border-strong); padding-left: 10px;
+  }
+  .wf-hr { flex: 1; border: 0; border-top: 1px solid var(--border-strong); margin: .8em 0 .8em 22px; }
+  .wf-add { all: unset; cursor: pointer; margin: 2px 0 0 22px; width: 22px; text-align: center;
+    color: var(--text-muted); font: 18px/1.2 var(--font-ui); border-radius: 50%; }
+  .wf-add:hover { color: var(--accent-default); background: var(--wf-film); }
+  .wf-empty { margin-left: 22px; color: var(--text-muted); font-style: italic; font-size: .9em; }
+  /* ---- drag to move ---- */
+  .wf-handle { touch-action: none; }
+  body.wf-drag-active, body.wf-drag-active * { cursor: grabbing !important; user-select: none; }
+  .wf-dragging > .wf-line { opacity: .35; }
+  .wf-dragging > .wf-kids, .wf-dragging > .wf-note { display: none; }
+  .wf-ghost {
+    position: fixed; z-index: 10; pointer-events: none; max-width: 320px; padding: 2px 8px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    font: 13px/1.4 var(--font-ui); color: var(--text-primary); background: var(--bg-raised);
+    border: 1px solid var(--border-subtle); border-radius: var(--radius-chip);
+    box-shadow: 0 4px 14px color-mix(in srgb, #000 18%, transparent);
+  }
+  .wf-drop { position: fixed; z-index: 9; height: 2px; pointer-events: none; border-radius: 1px; background: var(--accent-default); }
+  .wf-drop::before {
+    content: ""; position: absolute; left: -4px; top: -3px; width: 8px; height: 8px; box-sizing: border-box;
+    border-radius: 50%; border: 2px solid var(--accent-default); background: var(--bg-surface);
+  }
+  /* ---- the sidebar column: 220–420px ---- */
+  .wf-help { width: min(330px, calc(100vw - 24px)); }
+  @media (max-width: 520px) {
+    .wf-title { font-size: 1.5em; }
+    .wf-kids { margin-left: 9px; padding-left: 9px; }
+    .wf-top { padding-left: 16px; }
+    .wf-page { padding: 10px 10px 40vh 4px; }
+    .wf-help { right: 8px; top: 42px; }
+  }
+  ::highlight(wf-hit) { background-color: color-mix(in srgb, var(--accent-default) 30%, transparent); }
+</style>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const ROOT = "None";
+  // Workflowy's own top level. Every zoom path starts here.
+  const HOME = { id: ROOT };
+  const MASKED_TIP = "Hidden by Streamer mode: a project name is masked, so this bullet is read-only until it's off";
+  const ICON = {
+    arrow: '<svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>',
+    send: '<svg viewBox="0 0 24 24"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/></svg>',
+    up: '<svg viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></svg>',
+    down: '<svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>',
+    x: '<svg viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg>',
+    home: '<svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/></svg>',
+    check: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 5-5.5"/></svg>',
+    note: '<svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h7"/></svg>',
+    zoom: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M11 8v6M8 11h6M20 20l-3.5-3.5"/></svg>',
+    link: '<svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>',
+    trash: '<svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>',
+  };
+  // Workflowy's own shortcuts, per platform (workflowy.com/help/hotkeys).
+  // On a Mac, Option+letter types a character (⌥T is "†"), so letters are
+  // matched by physical key (ev.code), not ev.key.
+  const MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+  const HELP_KEYS = [
+    ["Enter", "↩", "New bullet / split"],
+    ["Shift+Enter", "⇧↩", "Add or leave a note"],
+    ["Tab · Shift+Tab", "⇥ · ⇧⇥", "Indent · outdent"],
+    ["Alt+Shift+↑ ↓", "⌘⇧↑ ↓", "Move up · down"],
+    ["Drag a bullet", "Drag a bullet", "Move it; further right nests it"],
+    ["Ctrl+Enter", "⌘↩", "Complete"],
+    ["Ctrl+Shift+Backspace", "⌘⇧⌫", "Delete"],
+    ["Ctrl+↑ · Ctrl+↓", "⌘↑ · ⌘↓", "Collapse · expand"],
+    ["Ctrl+Space", "⌃Space", "Expand or collapse"],
+    ["Alt+. · Alt+,", "⌘. · ⌘,", "Zoom in · out"],
+    ["Ctrl+' · Alt+T", "⌘' · ⌃T", "Home · Today"],
+    ["Ctrl+K · Esc", "⌘K · Esc", "Search"],
+    ["Ctrl+B · I · U", "⌘B · I · U", "Bold · italic · underline"],
+    ["Ctrl+Shift+X · C", "⌘⇧X · C", "Strikethrough · code"],
+    ["Alt+Ctrl+1 2 3", "⌥⌘1 2 3", "Heading 1 · 2 · 3"],
+    ["Alt+Ctrl+6 7 8 9 0", "⌥⌘6 7 8 9 0", "Code · quote · bullet · to-do · numbered"],
+    ["Alt+Shift+L", "⌘⇧L", "Copy link"],
+    ["Ctrl+O", "⌘O", "Show completed"],
+    ["Ctrl+Z · Ctrl+Y", "⌘Z · ⌘⇧Z", "Undo · redo"],
+    ["Ctrl+S", "⌘S", "Save now"],
+    ["Alt+Shift+A", "⌥⇧A", "New agent session with this bullet"],
+  ];
+  const keyLabel = (win, mac) => (MAC ? mac : win);
+
+  const LAYOUT_KEYS = { 1: "h1", 2: "h2", 3: "h3", 6: "code-block", 7: "quote-block", 8: "bullets", 9: "todo", 0: "numbered" };
+
+  // A zoom path always starts at Home. One saved by the old Folders page is
+  // dropped rather than guessed at.
+  function initialZoom() {
+    const z = slate.readState().zoom;
+    return Array.isArray(z) && z[0]?.id === ROOT ? z : [HOME];
+  }
+
+  // Everything lives on window, so a re-run of this script (a morph after
+  // the file changes) picks up where it was instead of starting over.
+  const S = (window.__wf ??= {
+    N: new Map(), full: false, loadedAt: 0,
+    zoom: initialZoom(),
+    expanded: new Set(slate.readState().expanded ?? []),
+    showDone: slate.readState().showDone ?? true,
+    undo: [], redo: [], outbox: [], sending: false, drainWaiters: [], ver: 0,
+    pending: 0, syncError: null, want: new Set(), wantTimer: 0,
+    search: null, searchPending: null, noteOpen: null, focusNext: null,
+    commitTimer: 0, chain: Promise.resolve(), seq: 0,
+    visible: true, pollTimer: 0, pollDelay: 0, syncing: false, lastSync: 0,
+  });
+
+  // Every call names the sidebar tab it comes from: the helper asks Starling
+  // for that tab's key, which this page never sees.
+  const tabId = () => (typeof slate.sidebarTab === "function" && slate.sidebarTab()?.id) || null;
+  const call = (op, input, opts) => slate.backend.call(op, { ...input, tab: tabId() }, opts);
+  const node = (id) => S.N.get(id);
+  const zoomId = () => S.zoom.at(-1).id;
+  const newId = () => "t" + Date.now().toString(36) + (S.seq++).toString(36);
+  const normLayout = (l) => (!l || l === "bullet" ? "bullets" : l);
+  const isOpen = (id) => (S.search ? true : S.expanded.has(id));
+
+  // ---- markup: what a Workflowy name may carry, and nothing else ----------
+
+  const KEEP = { B: "b", STRONG: "b", I: "i", EM: "i", U: "u", S: "s", STRIKE: "s", DEL: "s",
+    CODE: "code", A: "a", TIME: "time", SPAN: "span" };
+  const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const escAttr = (s) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+  // The HTML parser lowercases attribute names; Workflowy stores startYear.
+  const timeAttr = (name) => name.replace(/^(start|end)(year|month|day|hour|minute|second)$/i,
+    (_, a, b) => a.toLowerCase() + b[0].toUpperCase() + b.slice(1).toLowerCase());
+
+  // Parsed in an inert <template>, rebuilt from elements we make ourselves.
+  function display(html) {
+    const tpl = document.createElement("template");
+    tpl.innerHTML = html ?? "";
+    const out = document.createDocumentFragment();
+    (function copy(from, to) {
+      for (const n of from.childNodes) {
+        if (n.nodeType === Node.TEXT_NODE) to.append(n.data);
+        else if (n.nodeType === Node.ELEMENT_NODE) {
+          const tag = KEEP[n.tagName];
+          if (!tag) { copy(n, to); continue; }
+          const e = document.createElement(tag);
+          if (tag === "a") e.setAttribute("href", n.getAttribute("href") ?? "");
+          if (tag === "time") {
+            for (const a of n.attributes) if (/^(start|end)/i.test(a.name)) e.setAttribute(a.name, a.value);
+            e.contentEditable = "false";
+          }
+          copy(n, e);
+          to.append(e);
+        }
+      }
+    })(tpl.content, out);
+    return out;
+  }
+
+  function serialize(root) {
+    let out = "";
+    for (const n of root.childNodes) {
+      if (n.nodeType === Node.TEXT_NODE) out += esc(n.data.replace(/ /g, " ").replace(/\n/g, " "));
+      else if (n.nodeType === Node.ELEMENT_NODE) {
+        if (n.tagName === "BR") continue;
+        const tag = KEEP[n.tagName];
+        const inner = serialize(n);
+        if (!tag) { out += inner; continue; }
+        let attrs = "";
+        if (tag === "a") attrs = ` href="${escAttr(n.getAttribute("href") ?? "")}"`;
+        if (tag === "time") {
+          for (const a of n.attributes) if (/^(start|end)/i.test(a.name)) attrs += ` ${timeAttr(a.name)}="${escAttr(a.value)}"`;
+        }
+        if (!inner && tag !== "time") continue;
+        out += `<${tag}${attrs}>${inner}</${tag}>`;
+      }
+    }
+    return out;
+  }
+
+  function canonical(html) {
+    const d = document.createElement("div");
+    d.append(display(html));
+    return serialize(d);
+  }
+
+  const plainText = (html) => display(html).textContent;
+
+  // ---- the local model: the same ops, applied the same way as backend.mjs --
+
+  function pseudo(id, name = "") {
+    let n = S.N.get(id);
+    if (!n) S.N.set(id, (n = { id, name, note: "", kids: null, parent: null, pseudo: true }));
+    return n;
+  }
+
+  function listOf(p) {
+    const n = S.N.get(p) ?? pseudo(p);
+    if (!n.kids) n.kids = [];
+    return n.kids;
+  }
+
+  function merge(res, overwrite) {
+    for (const r of res.nodes ?? []) {
+      if (!r) continue;
+      const cur = S.N.get(r.id);
+      if (!cur || cur.pseudo || overwrite) S.N.set(r.id, { ...r, kids: r.kids ? [...r.kids] : cur?.kids ?? null });
+      else if (cur.kids == null && r.kids) cur.kids = [...r.kids];
+    }
+    for (const [p, kids] of Object.entries(res.lists ?? {})) {
+      const n = S.N.get(p) ?? pseudo(p);
+      if (n.kids == null || overwrite) n.kids = [...kids];
+    }
+  }
+
+  // A read from the program, taken as the truth unless we changed something
+  // while it was in flight (the program has every change we sent, in order).
+  async function fetchInto(op, input) {
+    const ver = S.ver;
+    const r = await call(op, input);
+    merge(r, ver === S.ver);
+    return r;
+  }
+
+  const ins = (list, i, id) => list.splice(Math.max(0, Math.min(i, list.length)), 0, id);
+  const rem = (list, id) => { const i = list.indexOf(id); if (i >= 0) list.splice(i, 1); };
+
+  function applyLocal(op) {
+    const n = S.N.get(op.id);
+    switch (op.t) {
+      case "create":
+        S.N.set(op.id, { id: op.id, name: op.name ?? "", note: op.note ?? "", completed: !!op.completed,
+          layout: op.layout ?? "bullets", parent: op.parent, kids: [] });
+        ins(listOf(op.parent), op.index, op.id);
+        break;
+      case "edit": Object.assign(n, op.fields); break;
+      case "layout": n.layout = op.layout; break;
+      case "complete": n.completed = op.completed; break;
+      case "move":
+        rem(listOf(n.parent), op.id); ins(listOf(op.parent), op.index, op.id); n.parent = op.parent;
+        break;
+      case "delete": rem(listOf(n.parent), op.id); break;
+      case "restore": ins(listOf(op.parent), op.index, op.id); n.parent = op.parent; break;
+    }
+    if (S.search && op.t !== "delete") {
+      S.search.shown.add(op.id);
+      if (op.parent) S.search.shown.add(op.parent);
+    }
+  }
+
+  // Ops go out in order, one enqueue at a time: two bridge calls in flight
+  // could reach the program in either order.
+  function sendOps(ops) {
+    S.outbox.push(...ops.map((o) => ({ ...o, fields: o.fields && { ...o.fields } })));
+    S.ver++;
+    paintSync();
+    pumpOut();
+  }
+
+  async function pumpOut() {
+    if (S.sending) return;
+    S.sending = true;
+    while (S.outbox.length) {
+      const batch = S.outbox.splice(0);
+      try {
+        S.pending = (await call("enqueue", { ops: batch })).pending;
+      } catch (e) {
+        S.outbox.length = 0;
+        S.syncError = { code: e.code, message: e.message };
+        notice("A change didn't reach Workflowy: " + (e.message ?? e.code), "error", ["Reload", reloadAll]);
+      }
+      paintSync();
+    }
+    S.sending = false;
+    S.drainWaiters.splice(0).forEach((r) => r());
+  }
+
+  const drained = () =>
+    !S.sending && !S.outbox.length ? Promise.resolve() : new Promise((r) => S.drainWaiters.push(r));
+
+  // Structural actions run one after another, each after the text being
+  // typed has been saved, so an action always sees the model it acts on.
+  // An action that waited may find its element re-rendered: `live` swaps in
+  // the current one.
+  const live = (ed) => (ed.isConnected ? ed : edFor(ed.dataset.id, ed.dataset.field) ?? ed);
+
+  function act(fn) {
+    S.chain = S.chain.then(() => { flushEdit(); return fn(); }).catch(onError);
+    return S.chain;
+  }
+
+  function run(ops, undo, { focus } = {}) {
+    ops.forEach(applyLocal);
+    sendOps(ops);
+    S.undo.push({ redo: ops, undo, at: Date.now() });
+    if (S.undo.length > 300) S.undo.shift();
+    S.redo.length = 0;
+    S.focusNext = focus === undefined ? captureFocus() : focus;
+    render({ fresh: true });
+  }
+
+  function replay(entry, which) {
+    const ops = entry[which];
+    ops.forEach(applyLocal);
+    sendOps(ops);
+    const target = ops.find((o) => o.t !== "delete" && S.N.has(o.id));
+    S.focusNext = target ? { id: target.id, field: "name", offset: -1 } : null;
+    render({ fresh: true });
+  }
+
+  function undo() {
+    const e = S.undo.pop();
+    if (!e) return;
+    replay(e, "undo");
+    S.redo.push(e);
+  }
+
+  function redo() {
+    const e = S.redo.pop();
+    if (!e) return;
+    replay(e, "redo");
+    S.undo.push(e);
+  }
+
+  // ---- text: commit what is typed, a burst at a time -------------------------
+
+  const fieldOf = (ed) => ({ title: "name", titlenote: "note" })[ed.dataset.field] ?? ed.dataset.field;
+
+  function commit(ed) {
+    const id = ed.dataset.id;
+    const n = node(id);
+    if (!n || !ed.isConnected || S.rendering) return;
+    const field = fieldOf(ed);
+    const value = field === "note" ? ed.innerText.replace(/\n$/, "") : serialize(ed);
+    // Compared with what this element was drawn with, not with the model: a
+    // rename that arrived from Workflowy since then is not something you typed,
+    // and saving the stale text would undo it.
+    const before = ed._base ?? (field === "note" ? n.note ?? "" : canonical(n.name));
+    if (value === before) return;
+    ed._base = value;
+    const op = { t: "edit", id, fields: { [field]: value } };
+    const back = { t: "edit", id, fields: { [field]: n[field] ?? "" } };
+    applyLocal(op);
+    sendOps([op]);
+    const top = S.undo.at(-1);
+    const key = id + ":" + field;
+    if (top && top.key === key && Date.now() - top.at < 1500) {
+      top.redo = [op];
+      top.at = Date.now();
+    } else {
+      S.undo.push({ key, at: Date.now(), redo: [op], undo: [back] });
+      S.redo.length = 0;
+    }
+  }
+
+  function scheduleCommit(ed) {
+    clearTimeout(S.commitTimer);
+    S.commitTimer = setTimeout(() => commit(ed), 700);
+  }
+
+  function flushEdit() {
+    clearTimeout(S.commitTimer);
+    const ed = document.activeElement?.closest?.("#page [data-field]");
+    if (ed) commit(ed);
+  }
+
+  // ---- caret ------------------------------------------------------------------
+
+  const textLen = (ed) => ed.textContent.length;
+
+  function caret(ed) {
+    const sel = getSelection();
+    if (!sel.rangeCount) return null;
+    const r = sel.getRangeAt(0);
+    if (!ed.contains(r.startContainer)) return null;
+    const pre = document.createRange();
+    pre.selectNodeContents(ed);
+    pre.setEnd(r.startContainer, r.startOffset);
+    const start = pre.toString().length;
+    pre.setEnd(r.endContainer, r.endOffset);
+    return { start, end: pre.toString().length, collapsed: r.collapsed };
+  }
+
+  function pointAt(ed, offset) {
+    const walker = document.createTreeWalker(ed, NodeFilter.SHOW_TEXT);
+    let t;
+    let left = offset;
+    while ((t = walker.nextNode())) {
+      if (left <= t.data.length) {
+        const chip = t.parentElement.closest("[contenteditable=false]");
+        if (chip && ed.contains(chip)) return [chip.parentNode, [...chip.parentNode.childNodes].indexOf(chip) + 1];
+        return [t, left];
+      }
+      left -= t.data.length;
+    }
+    return [ed, ed.childNodes.length];
+  }
+
+  function setCaret(ed, offset) {
+    if (offset < 0 || offset > textLen(ed)) offset = textLen(ed);
+    const [n, o] = pointAt(ed, offset);
+    const r = document.createRange();
+    r.setStart(n, o);
+    r.collapse(true);
+    const sel = getSelection();
+    sel.removeAllRanges();
+    sel.addRange(r);
+  }
+
+  function caretRect() {
+    const sel = getSelection();
+    if (!sel.rangeCount) return null;
+    const r = sel.getRangeAt(0).cloneRange();
+    r.collapse(true);
+    return r.getClientRects()[0] ?? null;
+  }
+
+  const lineHeight = (ed) => parseFloat(getComputedStyle(ed).lineHeight) || 20;
+
+  function onFirstLine(ed, c) {
+    if (!c.collapsed) return false;
+    const rect = caretRect();
+    if (!rect) return c.start === 0 || textLen(ed) === 0;
+    return rect.top < ed.getBoundingClientRect().top + lineHeight(ed) * 0.75;
+  }
+
+  function onLastLine(ed, c) {
+    if (!c.collapsed) return false;
+    const rect = caretRect();
+    if (!rect) return c.start === textLen(ed);
+    return rect.bottom > ed.getBoundingClientRect().bottom - lineHeight(ed) * 0.75;
+  }
+
+  const editables = () => [...$("page").querySelectorAll(".wf-title[data-field], .wf-name")];
+  const edFor = (id, field = "name") =>
+    $("page").querySelector(`[data-field="${field}"][data-id="${CSS.escape(id)}"]`);
+
+  function focusEd(ed, offset) {
+    ed.focus({ preventScroll: true });
+    setCaret(ed, offset);
+    ed.scrollIntoView({ block: "nearest" });
+  }
+
+  function moveVert(ed, dir) {
+    const eds = editables();
+    const target = eds[eds.indexOf(ed) + dir];
+    if (!target) return;
+    const rect = caretRect();
+    const x = rect ? rect.left : ed.getBoundingClientRect().left;
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: "nearest" });
+    const tr = target.getBoundingClientRect();
+    const lh = lineHeight(target);
+    const y = dir < 0 ? tr.bottom - lh / 2 : tr.top + lh / 2;
+    const r = document.caretRangeFromPoint(Math.max(tr.left + 1, Math.min(x, tr.right - 1)), y);
+    if (r && target.contains(r.startContainer)) {
+      const sel = getSelection();
+      sel.removeAllRanges();
+      sel.addRange(r);
+    } else setCaret(target, dir < 0 ? -1 : 0);
+  }
+
+  function jump(ed, dir) {
+    const eds = editables();
+    const target = eds[eds.indexOf(ed) + dir];
+    if (target) focusEd(target, dir < 0 ? -1 : 0);
+  }
+
+  function captureFocus() {
+    const ed = document.activeElement?.closest?.("#page [data-field]");
+    if (!ed) return null;
+    return { id: ed.dataset.id, field: ed.dataset.field, offset: caret(ed)?.start ?? -1 };
+  }
+
+  function restoreFocus(f) {
+    if (!f) return;
+    const ed = edFor(f.id, f.field) ?? (f.field === "note" ? edFor(f.id) : null);
+    if (ed) focusEd(ed, f.offset);
+  }
+
+  // The nearest bullet that survives `id` going away: above it, else below.
+  function neighbourFocus(id) {
+    const item = $("page").querySelector(`.wf-item[data-id="${CSS.escape(id)}"]`);
+    const eds = editables();
+    const at = eds.indexOf(edFor(id));
+    const outside = (e) => !item || !item.contains(e);
+    const prev = eds.slice(0, Math.max(at, 0)).reverse().find(outside);
+    const next = eds.slice(at + 1).find(outside);
+    const t = prev ?? next;
+    return t ? { id: t.dataset.id, field: t.dataset.field, offset: prev ? -1 : 0 } : null;
+  }
+
+  // ---- rendering ---------------------------------------------------------------
+
+  function el(tag, cls, attrs) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (attrs) for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+    return e;
+  }
+
+  const visible = (c) => (S.search ? S.search.shown.has(c.id) : S.showDone || !c.completed);
+  const visibleKids = (id) => (node(id)?.kids ?? []).filter((k) => node(k) && visible(node(k)));
+
+  // Lists a render found missing, fetched in one batch. An id stays in
+  // `want` after a failed fetch, so a broken list can't re-request forever.
+  function want(id) {
+    if (S.want.has(id)) return;
+    S.want.add(id);
+    clearTimeout(S.wantTimer);
+    S.wantTimer = setTimeout(async () => {
+      const ids = [...S.want];
+      try {
+        await fetchInto("children", { parents: ids });
+        ids.forEach((i) => S.want.delete(i));
+        render();
+      } catch (e) {
+        onError(e);
+      }
+    }, 0);
+  }
+
+  function noteEl(n, field) {
+    const d = el("div", field === "note" ? "wf-note" : "wf-note wf-title-note",
+      { contenteditable: n.masked ? "false" : "plaintext-only", spellcheck: "false", "data-field": field, "data-id": n.id });
+    d.textContent = n.note ?? "";
+    d._base = n.note ?? "";
+    return d;
+  }
+
+  function buildItem(c, num) {
+    const L = normLayout(c.layout);
+    const has = c.kids == null ? null : c.kids.length > 0;
+    const open = has !== false && isOpen(c.id);
+    const item = el("div", "wf-item", { "data-id": c.id, "data-layout": L });
+    if (c.completed) item.classList.add("wf-done");
+    if (has && !open) item.classList.add("wf-closed");
+    if (open) item.classList.add("wf-open");
+
+    const line = el("div", "wf-line");
+    const arrow = el("span", "wf-arrow" + (has === false ? "" : " wf-can"), { "data-act": "toggle", "aria-hidden": "true" });
+    arrow.innerHTML = ICON.arrow;
+    line.append(arrow);
+    item.append(line);
+    if (L === "divider") {
+      line.append(el("hr", "wf-hr"));
+      return item;
+    }
+    let marker;
+    if (L === "todo") {
+      marker = el("span", "wf-check wf-handle", { "data-act": "check", role: "checkbox", "aria-checked": String(!!c.completed) });
+    } else if (L === "numbered") {
+      marker = el("span", "wf-bullet wf-num wf-handle", { "data-act": "zoom", title: "Zoom in" });
+      marker.textContent = num + ".";
+    } else if (L === "p") {
+      marker = el("span", "wf-bullet wf-nodot wf-handle");
+    } else {
+      marker = el("span", "wf-bullet wf-handle", { "data-act": "zoom", title: "Zoom in — or drag to move" });
+      marker.append(el("span", "wf-dot"));
+    }
+    const name = el("div", "wf-name" + (c.masked ? " wf-masked" : ""), { contenteditable: c.masked ? "false" : "true", spellcheck: "false", "data-field": "name", "data-id": c.id });
+    if (c.masked) name.title = MASKED_TIP;
+    name.append(display(c.name));
+    name._base = canonical(c.name);
+    const send = el("button", "wf-tool", { "data-act": "agent", title: `New agent session (${keyLabel("Alt+Shift+A", "⌥⇧A")})` });
+    send.innerHTML = ICON.send;
+    line.append(marker, name, send);
+    if (c.note || S.noteOpen === c.id) item.append(noteEl(c, "note"));
+    if (open) {
+      const box = el("div", "wf-kids");
+      buildKids(c.id, box);
+      item.append(box);
+    }
+    return item;
+  }
+
+  function buildKids(pid, box) {
+    const n = node(pid);
+    if (!n || n.kids == null) {
+      box.append(Object.assign(el("div", "wf-empty"), { textContent: "Loading…" }));
+      want(pid);
+      return;
+    }
+    let num = 0;
+    for (const id of n.kids) {
+      const c = node(id);
+      if (!c) { want(pid); continue; }
+      if (!visible(c)) continue;
+      num = normLayout(c.layout) === "numbered" ? num + 1 : 0;
+      box.append(buildItem(c, num));
+    }
+  }
+
+  // What a zoom-path entry is called: the bullet's live name when we have
+  // it, the name stored with a target key ("Today"), else a placeholder.
+  function labelOf(entry) {
+    if (entry.id === ROOT) return "Home";
+    const n = node(entry.id);
+    if (n && !n.pseudo) return plainText(n.name) || "Untitled";
+    return entry.name ?? "…";
+  }
+
+  // Workflowy's trail, in the bar: Home, then each bullet above this page
+  // (the page itself is the title). At Home, only Home, marked current.
+  function renderTrail() {
+    const nav = $("trail");
+    const crumbs = [];
+    const home = el("button", "wf-crumb wf-home", { "data-i": "0", title: `Home (${keyLabel("Ctrl+'", "⌘'")})` });
+    home.innerHTML = ICON.home;
+    if (S.zoom.length === 1) home.setAttribute("aria-current", "page");
+    crumbs.push(home);
+    S.zoom.slice(1, -1).forEach((c, k) => {
+      const b = el("button", "wf-crumb", { "data-i": String(k + 1) });
+      b.textContent = labelOf(c);
+      crumbs.push(Object.assign(el("span", "wf-sep"), { textContent: "›" }), b);
+    });
+    if (S.zoom.length > 1) crumbs.push(Object.assign(el("span", "wf-sep"), { textContent: "›" }));
+    nav.replaceChildren(...crumbs);
+  }
+
+  function buildPage() {
+    const f = document.createDocumentFragment();
+    const z = zoomId();
+    const zn = node(z);
+    const list = el("div", "wf-kids wf-top");
+    // Home has no title, as in Workflowy; a zoomed-in bullet's title is editable.
+    if (z !== ROOT && zn && !zn.pseudo) {
+      const row = el("div", "wf-titlerow");
+      const title = el("div", "wf-title" + (zn.masked ? " wf-masked" : ""), { contenteditable: zn.masked ? "false" : "true", spellcheck: "false", "data-field": "title", "data-id": z });
+      if (zn.masked) title.title = MASKED_TIP;
+      title.append(display(zn.name));
+      title._base = canonical(zn.name);
+      row.append(title);
+      f.append(row);
+      if (zn.note || S.noteOpen === z) f.append(noteEl(zn, "titlenote"));
+    } else if (z !== ROOT) {
+      f.append(Object.assign(el("div", "wf-title wf-static"), { textContent: labelOf(S.zoom.at(-1)) }));
+    }
+    buildKids(z, list);
+    f.append(list);
+    if (!S.search) f.append(Object.assign(el("button", "wf-add", { "data-act": "add", title: "Add a bullet" }), { textContent: "+" }));
+    if (S.search && !S.search.hits.size) {
+      f.append(Object.assign(el("div", "wf-empty"), { textContent: `No matches for “${S.search.q}”` }));
+    }
+    return f;
+  }
+
+  // `fresh`: an op just changed the model under the focused bullet, so what
+  // it shows is stale — saving it now would write the old text back.
+  function render({ fresh = false } = {}) {
+    if ($("page").hidden) return;
+    if (fresh) clearTimeout(S.commitTimer);
+    else flushEdit();
+    const f = S.focusNext !== null ? S.focusNext : captureFocus();
+    S.focusNext = null;
+    const y = scrollY;
+    S.rendering = true;
+    try {
+      $("page").replaceChildren(buildPage());
+    } finally {
+      S.rendering = false;
+    }
+    scrollTo(0, y);
+    restoreFocus(f);
+    highlight();
+    renderTrail();
+    closeBulletMenu();
+  }
+
+  function highlight() {
+    if (!window.CSS?.highlights) return;
+    CSS.highlights.delete("wf-hit");
+    if (!S.search) return;
+    const terms = S.search.q.toLowerCase().split(/\s+/).filter(Boolean);
+    const ranges = [];
+    for (const ed of $("page").querySelectorAll(".wf-name, .wf-note")) {
+      if (!S.search.hits.has(ed.dataset.id)) continue;
+      const walker = document.createTreeWalker(ed, NodeFilter.SHOW_TEXT);
+      let t;
+      while ((t = walker.nextNode())) {
+        const lower = t.data.toLowerCase();
+        for (const term of terms) {
+          for (let i = lower.indexOf(term); i >= 0; i = lower.indexOf(term, i + term.length)) {
+            const r = new Range();
+            r.setStart(t, i);
+            r.setEnd(t, i + term.length);
+            ranges.push(r);
+          }
+        }
+      }
+    }
+    CSS.highlights.set("wf-hit", new Highlight(...ranges));
+  }
+
+  // A dot while all is well (breathing while saving); words only when
+  // something needs you. The full story is in its tooltip.
+  function paintSync() {
+    const s = $("sync");
+    const busy = S.sending || S.outbox.length || S.pending;
+    const behind = S.pollDelay > POLL_MS;
+    const slowed = (S.rateUntil ?? 0) > Date.now();
+    const why = S.pollError?.code;
+    s.dataset.status = S.syncError || behind ? "error" : busy || slowed ? "busy" : "";
+    $("syncText").textContent = S.syncError ? "Not saved — reload"
+      : behind ? (why === "offline" || why === "timeout" ? "Can't reach Workflowy" : why === "rate-limited" ? "Slowed by Workflowy" : "Couldn't refresh")
+      : "";
+    const state = S.syncError ? "A change didn't reach Workflowy. Click to reload."
+      : slowed ? "Workflowy asked us to slow down; waiting before the next request."
+      : busy ? "Saving to Workflowy…"
+      : behind ? "Retrying." : "Up to date with Workflowy.";
+    const checked = S.lastSync ? `Last checked at ${new Date(S.lastSync).toLocaleTimeString()}; checks every ${POLL_MS / 1000}s while visible.` : "";
+    s.title = [state, S.syncError ? S.syncError.message : behind && S.pollError ? `${S.pollError.code ?? "error"}: ${S.pollError.message}` : "",
+      checked, S.full ? "" : "Search arrives once the whole outline has loaded."].filter(Boolean).join(" ");
+  }
+
+  function paintStreamer(st) {
+    if (st) S.streamer = st;
+    $("streamerChip").hidden = !S.streamer?.on;
+  }
+
+  function paintDone() {
+    $("miDone").setAttribute("aria-checked", String(S.showDone));
+  }
+
+  function notice(text, status, action, alt) {
+    const box = $("notice");
+    box.hidden = !text;
+    if (!text) return;
+    box.dataset.status = status ?? "";
+    $("noticeText").textContent = text;
+    for (const [btn, spec] of [[$("noticeAct"), action], [$("noticeAlt"), alt]]) {
+      btn.hidden = !spec;
+      if (spec) { btn.textContent = spec[0]; btn.onclick = () => { notice(null); spec[1](); }; }
+    }
+  }
+
+  let flashTimer = 0;
+  function flash(text) {
+    notice(text);
+    clearTimeout(flashTimer);
+    flashTimer = setTimeout(() => $("noticeText").textContent === text && notice(null), 2500);
+  }
+
+  // ---- loading and navigation ------------------------------------------------------
+
+  async function refreshView() {
+    await drained();
+    const ver = S.ver;
+    const asked = zoomId();
+    const r = await call("view", { root: asked, expanded: [...S.expanded] });
+    if (zoomId() !== asked) return;
+    merge(r, ver === S.ver);
+    // The trail above: a zoom restored after a restart names bullets this
+    // run has not loaded yet, which would show as "…".
+    const unnamed = S.zoom.slice(1, -1).filter((e) => !e.key && (!node(e.id) || node(e.id).pseudo)).map((e) => e.id);
+    if (unnamed.length) fetchInto("records", { ids: unnamed }).then(() => zoomId() === asked && render(), () => {});
+    if (r.root !== asked) {
+      S.zoom = [...S.zoom.slice(0, -1), { ...S.zoom.at(-1), id: r.root }];
+      saveZoom();
+    }
+    S.full = r.full;
+    if (r.loadedAt) S.loadedAt = r.loadedAt;
+    paintSync();
+    render();
+  }
+
+  // Ids only: a bullet's name is looked up when drawn, so the outline's text
+  // never lands in the slate's state file. A target key keeps its label.
+  function saveZoom() {
+    slate.writeState("zoom", S.zoom.map(({ id, key, name }) => (key ? { id, key, name } : { id })));
+  }
+
+  let expandTimer = 0;
+  function saveExpanded() {
+    clearTimeout(expandTimer);
+    expandTimer = setTimeout(() => slate.writeState("expanded", [...S.expanded].slice(-5000)), 500);
+  }
+
+  async function setZoom(path, focusId) {
+    S.zoom = path;
+    S.search = null;
+    $("q").value = "";
+    saveZoom();
+    S.focusNext = focusId ? { id: focusId, field: "name", offset: -1 } : null;
+    render();
+    await refreshView();
+    if (focusId) restoreFocus({ id: focusId, field: "name", offset: -1 });
+    else {
+      const first = editables()[0];
+      if (first) focusEd(first, -1);
+    }
+    pollNow({ force: true });
+  }
+
+  // The zoom path to `id`: down from where we are when it is below us,
+  // else up through its parents to Home.
+  function pathTo(id) {
+    const chain = [];
+    for (let x = id; x && x !== ROOT; x = node(x)?.parent) {
+      if (x === zoomId()) return [...S.zoom, ...chain];
+      const n = node(x);
+      if (!n || n.pseudo) break;
+      chain.unshift({ id: x });
+    }
+    return [HOME, ...chain];
+  }
+
+  function zoomInto(id) {
+    return setZoom(pathTo(id));
+  }
+
+  function zoomOut() {
+    if (S.zoom.length > 1) return setZoom(S.zoom.slice(0, -1), zoomId());
+  }
+
+  async function loadKids(ids) {
+    await fetchInto("children", { parents: ids });
+  }
+
+  async function setOpen(id, open) {
+    if (S.search) return;
+    if (open && node(id)?.kids == null) await loadKids([id]);
+    if (open) S.expanded.add(id); else S.expanded.delete(id);
+    saveExpanded();
+    render();
+    if (open) pollNow({ force: true });
+  }
+
+  // ---- editing actions ---------------------------------------------------------------
+
+  function split(ed, offset) {
+    const clone = ed.cloneNode(true);
+    const [n, o] = pointAt(clone, offset);
+    const r = document.createRange();
+    r.setStart(n, o);
+    r.setEnd(clone, clone.childNodes.length);
+    const right = document.createElement("div");
+    right.append(r.extractContents());
+    return [serialize(clone), serialize(right)];
+  }
+
+  function enter(id, ed, c) {
+    const n = node(id);
+    const parent = n.parent;
+    const i = listOf(parent).indexOf(id);
+    const layout = ["todo", "numbered"].includes(normLayout(n.layout)) ? n.layout : undefined;
+    const t = newId();
+    const len = textLen(ed);
+    const created = (p, index, name = "") => ({ t: "create", id: t, parent: p, index, name, layout: p === id ? undefined : layout });
+    if (c.start === 0 && len > 0) {
+      return run([created(parent, i)], [{ t: "delete", id: t }], { focus: { id, field: "name", offset: 0 } });
+    }
+    if (c.start >= len) {
+      const p = isOpen(id) && visibleKids(id).length ? id : parent;
+      return run([created(p, p === id ? 0 : i + 1)], [{ t: "delete", id: t }], { focus: { id: t, field: "name", offset: 0 } });
+    }
+    const [left, right] = split(ed, c.start);
+    run(
+      [{ t: "edit", id, fields: { name: left } }, created(parent, i + 1, right)],
+      [{ t: "delete", id: t }, { t: "edit", id, fields: { name: n.name } }],
+      { focus: { id: t, field: "name", offset: 0 } },
+    );
+  }
+
+  function enterTitle() {
+    const t = newId();
+    run([{ t: "create", id: t, parent: zoomId(), index: 0, name: "" }], [{ t: "delete", id: t }],
+      { focus: { id: t, field: "name", offset: 0 } });
+  }
+
+  function addAtEnd() {
+    const t = newId();
+    const z = zoomId();
+    run([{ t: "create", id: t, parent: z, index: listOf(z).length, name: "" }], [{ t: "delete", id: t }],
+      { focus: { id: t, field: "name", offset: 0 } });
+  }
+
+  async function indent(id) {
+    const n = node(id);
+    const vis = visibleKids(n.parent);
+    const vi = vis.indexOf(id);
+    if (vi <= 0) return;
+    const prev = vis[vi - 1];
+    if (node(prev).kids == null) await loadKids([prev]);
+    const from = { parent: n.parent, index: listOf(n.parent).indexOf(id) };
+    S.expanded.add(prev);
+    saveExpanded();
+    run([{ t: "move", id, parent: prev, index: listOf(prev).length }], [{ t: "move", id, ...from }]);
+  }
+
+  function outdent(id, ed) {
+    const n = node(id);
+    const parent = n.parent;
+    if (parent === zoomId() || S.search) return;
+    const gp = node(parent)?.parent;
+    if (!gp) return;
+    const from = { parent, index: listOf(parent).indexOf(id) };
+    run([{ t: "move", id, parent: gp, index: listOf(gp).indexOf(parent) + 1 }], [{ t: "move", id, ...from }]);
+  }
+
+  function moveSibling(id, dir) {
+    const n = node(id);
+    const vis = visibleKids(n.parent);
+    const vi = vis.indexOf(id);
+    const other = vis[vi + dir];
+    if (!other) return;
+    const list = listOf(n.parent);
+    run([{ t: "move", id, parent: n.parent, index: list.indexOf(other) }],
+      [{ t: "move", id, parent: n.parent, index: list.indexOf(id) }]);
+  }
+
+  function toggleComplete(id) {
+    const n = node(id);
+    const done = !n.completed;
+    const focus = done && !S.showDone && !S.search ? neighbourFocus(id) : undefined;
+    run([{ t: "complete", id, completed: done }], [{ t: "complete", id, completed: !!n.completed }], { focus });
+  }
+
+  function setLayout(id, layout) {
+    const n = node(id);
+    const next = normLayout(n.layout) === layout ? "bullets" : layout;
+    run([{ t: "layout", id, layout: next }], [{ t: "layout", id, layout: n.layout ?? "bullets" }]);
+  }
+
+  async function removeItem(id, confirmed = false) {
+    const n = node(id);
+    if (!confirmed && (n.kids == null || n.kids.length)) {
+      const count = await call("count", { id }).catch(() => null);
+      if (count === null || count > 100) {
+        const what = count ? `${count.toLocaleString()} bullets under it` : "everything under it";
+        notice(`Delete “${plainText(n.name) || "untitled"}” and ${what}? Workflowy's API deletes permanently; undo rebuilds it one bullet at a time.`,
+          "warn", ["Delete", () => act(() => removeItem(id, true))], ["Cancel", () => {}]);
+        return;
+      }
+    }
+    run([{ t: "delete", id }], [{ t: "restore", id, parent: n.parent, index: listOf(n.parent).indexOf(id) }],
+      { focus: neighbourFocus(id) });
+  }
+
+  // Whether a bullet has children is only known once its list has loaded —
+  // a bullet that just arrived from Workflowy hasn't — so ask before deciding.
+  async function childless(id) {
+    if (node(id)?.kids == null) await loadKids([id]);
+    return node(id)?.kids?.length === 0;
+  }
+
+  async function backspaceAtStart(id, ed) {
+    const n = node(id);
+    if (!(await childless(id))) return;
+    ed = live(ed);                   // a sync may have redrawn while we asked
+    const eds = editables();
+    const prev = eds[eds.indexOf(ed) - 1];
+    const back = { t: "restore", id, parent: n.parent, index: listOf(n.parent).indexOf(id) };
+    if (!textLen(ed)) {
+      if (n.note) return;
+      return run([{ t: "delete", id }], [back],
+        { focus: prev ? { id: prev.dataset.id, field: prev.dataset.field, offset: -1 } : neighbourFocus(id) });
+    }
+    if (!prev || prev.dataset.field !== "name" || n.note) return;
+    const p = node(prev.dataset.id);
+    if (p.masked || n.masked) return flash("A bullet hidden by Streamer mode can't be joined.");
+    const join = textLen(prev);
+    run([{ t: "edit", id: p.id, fields: { name: canonical(p.name) + canonical(n.name) } }, { t: "delete", id }],
+      [back, { t: "edit", id: p.id, fields: { name: p.name } }],
+      { focus: { id: p.id, field: "name", offset: join } });
+  }
+
+  async function deleteAtEnd(id, ed) {
+    const n = node(id);
+    const empty = !textLen(ed) && !n.note && (await childless(id));
+    ed = live(ed);                   // a sync may have redrawn while we asked
+    const eds = editables();
+    const next = eds[eds.indexOf(ed) + 1];
+    // Delete in an empty bullet removes it, as Backspace does, and the caret
+    // moves on to the bullet that follows.
+    if (empty) {
+      return run([{ t: "delete", id }], [{ t: "restore", id, parent: n.parent, index: listOf(n.parent).indexOf(id) }],
+        { focus: next ? { id: next.dataset.id, field: next.dataset.field, offset: 0 } : neighbourFocus(id) });
+    }
+    if (!next || next.dataset.field !== "name") return;
+    const m = node(next.dataset.id);
+    if (m.masked || n.masked) return flash("A bullet hidden by Streamer mode can't be joined.");
+    if (m.note || !(await childless(m.id))) return;
+    const join = textLen(ed);
+    run([{ t: "edit", id, fields: { name: canonical(n.name) + canonical(m.name) } }, { t: "delete", id: m.id }],
+      [{ t: "restore", id: m.id, parent: m.parent, index: listOf(m.parent).indexOf(m.id) }, { t: "edit", id, fields: { name: n.name } }],
+      { focus: { id, field: "name", offset: join } });
+  }
+
+  function openNote(id, field) {
+    S.noteOpen = id;
+    S.focusNext = { id, field: field === "title" ? "titlenote" : "note", offset: -1 };
+    render();
+  }
+
+  function leaveNote(ed) {
+    const id = ed.dataset.id;
+    commit(ed);
+    if (!node(id)?.note) S.noteOpen = null;
+    S.focusNext = { id, field: ed.dataset.field === "titlenote" ? "title" : "name", offset: -1 };
+    render();
+  }
+
+  function toggleCode(ed) {
+    const sel = getSelection();
+    if (!sel.rangeCount) return;
+    const r = sel.getRangeAt(0);
+    const inCode = (r.startContainer.nodeType === 1 ? r.startContainer : r.startContainer.parentElement)?.closest("code");
+    if (inCode && ed.contains(inCode)) inCode.replaceWith(...inCode.childNodes);
+    else if (!r.collapsed) {
+      const code = document.createElement("code");
+      code.append(r.extractContents());
+      r.insertNode(code);
+      const nr = document.createRange();
+      nr.selectNodeContents(code);
+      sel.removeAllRanges();
+      sel.addRange(nr);
+    }
+    scheduleCommit(ed);
+  }
+
+  function pasteLines(id, ed, text) {
+    const n = node(id);
+    const items = text.replace(/\r/g, "").split("\n").filter((l) => l.trim()).map((l) => {
+      const lead = l.match(/^[\t ]*/)[0].replace(/\t/g, "    ").length;
+      return { w: lead, name: esc(l.trim().replace(/^([-*•+]|\d+[.)])\s+/, "")) };
+    });
+    const widths = [];
+    for (const it of items) {
+      while (widths.length && widths.at(-1) >= it.w) widths.pop();
+      it.depth = widths.length;
+      widths.push(it.w);
+    }
+    const fill = !textLen(ed) && n.kids && !n.kids.length;
+    const ops = [];
+    const undo = [];
+    const parents = [];
+    const counts = {};
+    let index = listOf(n.parent).indexOf(id) + 1;
+    let rest = items;
+    if (fill) {
+      ops.push({ t: "edit", id, fields: { name: items[0].name } });
+      undo.push({ t: "edit", id, fields: { name: n.name } });
+      parents[0] = id;
+      counts[id] = 0;
+      rest = items.slice(1);
+    }
+    let last = id;
+    for (const it of rest) {
+      const t = newId();
+      const p = it.depth > 0 ? parents[it.depth - 1] ?? parents.at(-1) : null;
+      if (p) ops.push({ t: "create", id: t, parent: p, index: counts[p]++, name: it.name });
+      else {
+        ops.push({ t: "create", id: t, parent: n.parent, index: index++, name: it.name });
+        undo.unshift({ t: "delete", id: t });
+      }
+      if (p && p !== id) S.expanded.add(p);
+      parents[it.depth] = t;
+      parents.length = it.depth + 1;
+      counts[t] = 0;
+      last = t;
+    }
+    if (fill && rest.length) S.expanded.add(id);
+    if (fill) undo.unshift(...ops.filter((o) => o.t === "create" && o.parent === id).map((o) => ({ t: "delete", id: o.id })));
+    saveExpanded();
+    run(ops, undo, { focus: { id: last, field: "name", offset: -1 } });
+  }
+
+  // ---- menus: the ⋯ menu and Workflowy's bullet menu ------------------------------------
+
+  // Placed beside what opened it, kept inside the frame.
+  function placeMenu(menu, rect, { below = false } = {}) {
+    menu.hidden = false;
+    const w = menu.offsetWidth, h = menu.offsetHeight;
+    let x = below ? rect.right - w : rect.right + 4;
+    let y = below ? rect.bottom + 4 : rect.top - 6;
+    if (x + w > innerWidth - 8) x = Math.max(8, rect.left - w - 4);
+    if (below && x < 8) x = 8;
+    if (y + h > innerHeight - 8) y = Math.max(8, innerHeight - 8 - h);
+    menu.style.left = `${Math.max(8, x)}px`;
+    menu.style.top = `${y}px`;
+  }
+
+  function toggleMoreMenu() {
+    const m = $("moreMenu");
+    if (!m.hidden) return (m.hidden = true);
+    closeBulletMenu();
+    paintDone();
+    placeMenu(m, $("moreBtn").getBoundingClientRect(), { below: true });
+  }
+
+  // Workflowy's bullet menu: hover a bullet (a beat, so passing over one
+  // doesn't open it) or right-click its row. Every action keeps its key.
+  const BULLET_ACTIONS = [
+    ["complete", ICON.check, "Complete", ["Ctrl+Enter", "⌘↩"]],
+    ["note", ICON.note, "Add note", ["Shift+Enter", "⇧↩"]],
+    ["zoom", ICON.zoom, "Zoom in", ["Alt+.", "⌘."]],
+    ["link", ICON.link, "Copy link", ["Alt+Shift+L", "⌘⇧L"]],
+    "-",
+    ["agent", ICON.send, "New agent session…", ["Alt+Shift+A", "⌥⇧A"], "wf-agent"],
+    "-",
+    ["delete", ICON.trash, "Delete", ["Ctrl+Shift+Backspace", "⌘⇧⌫"], "wf-danger"],
+  ];
+
+  function openBulletMenu(id, rect) {
+    const n = node(id);
+    if (!n || n.pseudo || S.drag?.started) return;
+    clearTimeout(S.menuTimer);
+    $("moreMenu").hidden = true;
+    const m = $("bulletMenu");
+    m.replaceChildren(...BULLET_ACTIONS.map((a) => {
+      if (a === "-") return el("hr");
+      const [cmd, icon, label, keys, cls] = a;
+      const b = el("button", "wf-mi" + (cls ? " " + cls : ""), { role: "menuitem", "data-cmd": cmd });
+      b.innerHTML = icon;
+      b.append(cmd === "complete" && n.completed ? "Uncomplete" : label, Object.assign(el("kbd"), { textContent: keyLabel(...keys) }));
+      if (cmd === "note" && n.masked) b.disabled = true;
+      return b;
+    }));
+    m.dataset.id = id;
+    S.menuFor = id;
+    $("page").querySelectorAll('.wf-bullet[aria-expanded="true"], .wf-check[aria-expanded="true"]').forEach((e) => e.removeAttribute("aria-expanded"));
+    edFor(id)?.closest(".wf-item")?.querySelector(":scope > .wf-line > .wf-handle")?.setAttribute("aria-expanded", "true");
+    placeMenu(m, rect);
+  }
+
+  function closeBulletMenu() {
+    clearTimeout(S.menuTimer);
+    if ($("bulletMenu").hidden) return;
+    $("bulletMenu").hidden = true;
+    S.menuFor = null;
+    $("page").querySelectorAll('[aria-expanded="true"]').forEach((e) => e.removeAttribute("aria-expanded"));
+  }
+
+  function runBulletCommand(cmd, id) {
+    closeBulletMenu();
+    switch (cmd) {
+      case "complete": return act(() => toggleComplete(id));
+      case "note": return act(() => openNote(id, "name"));
+      case "zoom": return act(() => zoomInto(id));
+      case "link": return copyLink(id).catch(onError);
+      case "agent": return sendToAgent(id);
+      case "delete": return act(() => removeItem(id));
+    }
+  }
+
+  // Hover: open after a beat on a bullet; close a beat after leaving both
+  // the bullet and the menu.
+  function onBulletHover(ev) {
+    const handle = ev.target.closest?.("#page .wf-handle");
+    const inMenu = ev.target.closest?.("#bulletMenu");
+    clearTimeout(S.menuTimer);
+    if (inMenu) return;
+    if (handle && !S.drag) {
+      const id = handle.closest(".wf-item")?.dataset.id;
+      if (id === S.menuFor) return;
+      S.menuTimer = setTimeout(() => openBulletMenu(id, handle.getBoundingClientRect()), 450);
+    } else if (!$("bulletMenu").hidden) {
+      S.menuTimer = setTimeout(closeBulletMenu, 300);
+    }
+  }
+
+  function onRowMenu(ev) {
+    const line = ev.target.closest("#page .wf-line");
+    const id = line?.closest(".wf-item")?.dataset.id;
+    if (!id || ev.target.closest(".wf-name a")) return;   // links keep Starling's menu
+    ev.preventDefault();
+    openBulletMenu(id, (line.querySelector(".wf-handle") ?? line).getBoundingClientRect());
+  }
+
+  // ---- agent, links, search, reload ---------------------------------------------------
+
+  // A new agent session about this bullet: the + New launcher with the
+  // bullet already in its prompt, so you pick the project and agent and
+  // press Start yourself. It needs the click that asked for it; reading a
+  // big subtree can outlast that, and then one more click opens it.
+  async function sendToAgent(id) {
+    flushEdit();
+    await drained();
+    notice("Reading the outline…");
+    let prompt;
+    try {
+      const { markdown, truncated } = await call("markdown", { id, includeCompleted: S.showDone }, { timeoutMs: 300_000 });
+      prompt = `From my Workflowy outline:\n\n${markdown}\n${truncated ? "\n(truncated)\n" : ""}`;
+    } catch (e) {
+      return onError(e);
+    }
+    const open = async () => {
+      try {
+        await slate.openLauncher({ prompt });
+        notice(null);
+      } catch (e) {
+        if (e?.code === "no-gesture") return notice("The bullet is ready for a new session.", null, ["Open launcher", open]);
+        notice(e?.code === "busy" ? "The launcher is still starting your last session — try again in a moment." : explain(e), "warn");
+      }
+    };
+    return open();
+  }
+
+  async function copyLink(id) {
+    const real = await call("realId", { id });
+    slate.copy(`https://workflowy.com/#/${String(real).replace(/-/g, "").slice(-12)}`);
+    flash("Link copied.");
+  }
+
+  async function runSearch() {
+    const q = $("q").value.trim();
+    if (!q) {
+      S.search = null;
+      S.searchPending = null;
+      return render();
+    }
+    flushEdit();
+    await drained();
+    try {
+      const ver = S.ver;
+      const r = await call("search", { root: zoomId(), query: q });
+      if ($("q").value.trim() !== q) return;
+      merge(r, ver === S.ver);
+      S.searchPending = null;
+      S.search = { q, hits: new Set(r.hits), shown: new Set(r.nodes.map((n) => n.id)) };
+      render();
+    } catch (e) {
+      if (e.code !== "not-ready") return onError(e);
+      S.searchPending = q;
+      notice("Search works once the whole outline has loaded — it will run as soon as it has.");
+    }
+  }
+
+  // Search is an icon until it is used; open, it takes the trail's place.
+  function focusSearch() {
+    flushEdit();
+    $("trail").hidden = $("searchBtn").hidden = true;
+    $("searchBox").hidden = false;
+    $("q").focus();
+    $("q").select();
+  }
+
+  function closeSearch() {
+    $("q").value = "";
+    if (S.search || S.searchPending) runSearch();
+    $("searchBox").hidden = true;
+    $("trail").hidden = $("searchBtn").hidden = false;
+  }
+
+  // What's on screen is re-read first (a second or so); the whole outline,
+  // which search and collapsed bullets draw on, reloads behind it.
+  async function reloadAll() {
+    flushEdit();
+    await drained();
+    notice("Reloading from Workflowy…");
+    try {
+      if (!S.syncError) await pollNow({ force: true });
+      await call("reload");
+      S.syncError = null;
+      await pollNow({ force: true });
+      notice(null);
+      paintSync();
+    } catch (e) {
+      onError(e);
+    }
+  }
+
+  // ---- keeping up with Workflowy ----------------------------------------------------
+  //
+  // Workflowy's API has no change feed, so the slate asks. Every POLL_MS while
+  // it is visible — and at once when it becomes visible or is clicked into —
+  // it re-reads the lists on screen and applies what changed. Never while a
+  // change of ours is still on its way: the server wouldn't have it yet.
+
+  // Workflowy allows about 60 requests a minute in all (see backend.mjs), so
+  // a refresh reads the page and four of its open bullets in turn: at most
+  // six requests every 15 seconds, leaving room for edits.
+  const POLL_MS = 15_000;
+  const POLL_LISTS = 4;
+  const FULL_RELOAD_MS = 10 * 60_000;
+
+  function schedulePoll(ms = S.pollDelay || POLL_MS) {
+    clearTimeout(S.pollTimer);
+    if (S.visible) S.pollTimer = setTimeout(() => pollNow(), ms);
+  }
+
+  // The lists this screen draws from: the page and, in turn, its open bullets.
+  function onScreen() {
+    const z = zoomId();
+    const open = [...new Set([...$("page").querySelectorAll(".wf-item.wf-open")].map((e) => e.dataset.id))].filter((id) => id !== z);
+    const from = open.length ? (S.pollCursor ?? 0) % open.length : 0;
+    const turn = [...open.slice(from), ...open.slice(0, from)].slice(0, POLL_LISTS);
+    S.pollCursor = from + turn.length;
+    const real = node(z) && !node(z).pseudo;
+    return { parents: [z, ...turn], records: real ? [z] : [] };
+  }
+
+  async function pollNow({ force = false } = {}) {
+    clearTimeout(S.pollTimer);
+    if (!force && (!S.visible || $("page").hidden)) return schedulePoll();
+    if (S.syncing) { S.pollAgain = true; return; }
+    if (S.sending || S.outbox.length || S.pending || S.drag) return schedulePoll(1500);
+    S.syncing = true;
+    const ver = S.ver;
+    const z = zoomId();
+    try {
+      const r = await call("sync", onScreen());
+      if (!r.skipped && ver === S.ver && zoomId() === z) {
+        S.lastSync = Date.now();
+        if (r.changed) {
+          merge(r, true);
+          render();
+        }
+      }
+      S.pollDelay = POLL_MS;
+      S.pollError = null;
+    } catch (e) {
+      // Back off on errors; the next success resets it.
+      S.pollError = e;
+      S.pollDelay = Math.min((S.pollDelay || POLL_MS) * 2, 120_000);
+      if (e.code === "no-key" || e.code === "bad-key" || e.code === "other-tab") onError(e);
+    } finally {
+      S.syncing = false;
+      paintSync();
+      if (S.pollAgain) { S.pollAgain = false; queueMicrotask(() => pollNow({ force: true })); }
+      else schedulePoll();
+    }
+    const typing = document.activeElement?.closest?.("#page [data-field]");
+    if (S.full && !typing && Date.now() - S.loadedAt > FULL_RELOAD_MS) {
+      S.loadedAt = Date.now();
+      call("reload").catch(() => {});
+    }
+  }
+
+  function toggleShowDone() {
+    S.showDone = !S.showDone;
+    slate.writeState("showDone", S.showDone);
+    paintDone();
+    render();
+  }
+
+  function explain(e) {
+    switch (e.code) {
+      case "not-approved": return "The slate's program was not approved to run. Reopen the slate to be asked again.";
+      case "no-runtime": return "Node was not found on PATH — this slate's program needs it.";
+      case "rate-limited": return "Workflowy is rate-limiting requests — wait a moment and try again.";
+      case "sync-failed": return "An earlier change failed, so nothing more is being saved. Reload to resync.";
+      default: return `${e.code ?? "error"}: ${e.message ?? e}`;
+    }
+  }
+
+  function onError(e) {
+    if (e?.code === "other-tab") return showOtherTab();
+    if (e?.code === "no-key" || e?.code === "no-tab" || e?.code === "unknown-tab" || e?.code === "bad-key") {
+      return showSetup(e.code === "bad-key" ? "Workflowy rejected the key in this tab's settings." : "");
+    }
+    console.error(e);
+    notice(explain(e), "error", e?.code === "sync-failed" ? ["Reload", reloadAll] : null);
+  }
+
+  // ---- key setup ------------------------------------------------------------------------
+
+  // The key is the tab's "secret" setting: Starling keeps it in the OS
+  // credential store, this page only learns whether it is set, and the
+  // helper reads it. A dock panel or pop-out has no tab, so no key.
+  const inTab = () => !!tabId();
+  const keySet = () => !!(typeof slate.readTabSettings === "function" && slate.readTabSettings().apiKey?.set);
+
+  function showSetup(message) {
+    closeBulletMenu();
+    $("setup").hidden = false;
+    $("bar").hidden = $("page").hidden = true;
+    const tab = inTab();
+    $("setupTitle").textContent = tab ? "Your Workflowy, right here" : "Workflowy lives in the sidebar";
+    $("setupLead").innerHTML = tab
+      ? "Edit with Workflowy's own keys, and start an agent on any bullet."
+      : "Add it as a sidebar tab with the <b>+</b> at the end of the sidebar's tabs, then paste your API key into the tab's settings.";
+    $("setupSteps").hidden = $("setupOpen").hidden = !tab;
+    $("takeoverBtn").hidden = true;
+    $("setupNote").textContent = tab
+      ? `Kept in ${MAC ? "your Mac's keychain" : "your system's credential store"}. Only this slate's helper reads it, to talk to workflowy.com.`
+      : "";
+    notice(message || null, "warn");
+  }
+
+  // Workflowy works in one sidebar tab at a time; this one can take it over.
+  function showOtherTab() {
+    showSetup("");
+    $("setupTitle").textContent = "Open in another tab";
+    $("setupLead").textContent = "Workflowy is open in another sidebar tab, and it works in one tab at a time.";
+    $("setupSteps").hidden = $("setupOpen").hidden = true;
+    $("takeoverBtn").hidden = false;
+    $("setupNote").textContent = "Moving it here hands this tab the outline; the other tab shows this message instead.";
+  }
+
+  async function takeOver() {
+    S.takeover = true;
+    $("setup").hidden = true;
+    await start().catch(onError);
+  }
+
+  // The helper reads the tab's key and adopts it if it is new. A key that
+  // replaces another may be a different account, so drop everything we
+  // hold; the first key after Starling starts is not, so keep our place.
+  async function adoptTabKey() {
+    const r = await call("useTab", { takeover: !!S.takeover });
+    S.takeover = false;
+    if (r.replaced) {
+      S.N.clear();
+      S.undo.length = S.redo.length = 0;
+      S.zoom = [HOME];
+      saveZoom();
+    }
+    return r;
+  }
+
+  // One start at a time: boot and the first tab-settings push both ask.
+  function start() {
+    S.starting ??= startOnce().finally(() => (S.starting = null));
+    return S.starting;
+  }
+
+  async function startOnce() {
+    if (!inTab() || !keySet()) return showSetup("");
+    notice("Checking the key with Workflowy…");
+    await adoptTabKey();
+    notice(null);
+    const st = await call("status");
+    S.full = st.full;
+    paintStreamer(st.streamer);
+    showMain();
+    // The program may be holding a copy from earlier: the first screen comes
+    // from it, and is re-read live straight after.
+    return refreshView().then(() => pollNow({ force: true }));
+  }
+
+  // Set, replaced or cleared in the tab's settings: the page can't tell a
+  // replaced key from the same one, so it asks the helper, which can.
+  async function onTabSettings() {
+    if (!inTab()) return;
+    if (!keySet()) return showSetup("");
+    if (S.starting) return;
+    if (!$("setup").hidden) return start().catch(onError);
+    try {
+      if ((await adoptTabKey()).changed) { $("setup").hidden = true; await start(); }
+    } catch (e) { onError(e); }
+  }
+
+  function showMain() {
+    $("setup").hidden = true;
+    $("bar").hidden = $("page").hidden = false;
+    paintDone();
+    paintSync();
+    render();
+  }
+
+  // ---- keys -------------------------------------------------------------------------------
+
+  function onKey(ev) {
+    if (ev.isComposing) return;
+    if (S.drag?.started && ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); return cancelDrag(); }
+    const mod = ev.ctrlKey || ev.metaKey;
+    const { key, code, shiftKey: shift, altKey: alt } = ev;
+    // Workflowy's move, zoom and link keys: Alt on Windows, Command on a Mac
+    // (where Alt keeps working too).
+    const zoomKey = (alt && !mod) || (MAC && ev.metaKey && !ev.ctrlKey && !alt);
+    const k = key.length === 1 ? key.toLowerCase() : key;
+    const stop = () => { ev.preventDefault(); ev.stopPropagation(); };
+    if ($("page").hidden) return;
+    const inSearch = ev.target === $("q");
+    const ed = ev.target.closest?.("#page [data-field]");
+
+    if (mod && !alt && !shift && k === "o") { stop(); return toggleShowDone(); }
+    if (mod && k === "/") { stop(); $("help").hidden = !$("help").hidden; return; }
+    if (inSearch) return;
+    if (k === "Escape" && !$("bulletMenu").hidden) { stop(); return closeBulletMenu(); }
+    if (k === "Escape" && !$("moreMenu").hidden) { stop(); $("moreMenu").hidden = true; return; }
+    if (k === "Escape" && !$("help").hidden) { stop(); $("help").hidden = true; return; }
+    if (mod && !alt && (k === "z" || k === "y")) { stop(); return act(k === "y" || shift ? redo : undo); }
+    if (mod && !alt && !shift && k === "s") { stop(); return act(async () => { await drained(); await call("flush"); flash("Saved."); }); }
+    if (mod && !alt && code === "Quote") { stop(); return act(() => setZoom([HOME])); }
+    if (code === "KeyT" && !shift && (MAC ? ev.ctrlKey && !ev.metaKey && !alt : alt && !mod)) { stop(); return act(() => setZoom([HOME, { id: "today", key: "today", name: "Today" }])); }
+    const hasSel = ed && !getSelection().isCollapsed;
+    if (mod && !alt && !shift && k === "k" && !hasSel) { stop(); return focusSearch(); }
+    if (!ed) {
+      if (k === "Escape") { stop(); focusSearch(); }
+      return;
+    }
+
+    const id = ed.dataset.id;
+    const field = ed.dataset.field;
+    const c = caret(ed) ?? { start: 0, end: 0, collapsed: true };
+    const len = textLen(ed);
+
+    if (k === "Escape") { stop(); return focusSearch(); }
+    if (field === "note" || field === "titlenote") {
+      if ((k === "Enter" && shift) || (k === "Backspace" && !len)) { stop(); return leaveNote(ed); }
+      if (k === "ArrowUp" && !mod && !alt && !shift && onFirstLine(ed, c)) { stop(); return leaveNote(ed); }
+      if (k === "ArrowDown" && !mod && !alt && !shift && onLastLine(ed, c)) {
+        stop();
+        const name = edFor(id, field === "titlenote" ? "title" : "name");
+        const eds = editables();
+        const next = eds[eds.indexOf(name) + 1];
+        if (next) focusEd(next, 0);
+        return;
+      }
+      if (k === "Tab") stop();
+      return;
+    }
+
+    if (mod && !alt && !shift && (k === "b" || k === "i" || k === "u")) {
+      stop();
+      document.execCommand({ b: "bold", i: "italic", u: "underline" }[k]);
+      return;
+    }
+    if (mod && shift && !alt && k === "x") { stop(); document.execCommand("strikeThrough"); return; }
+    if (mod && shift && !alt && k === "c") { stop(); return toggleCode(ed); }
+    if (k === "Enter" && shift && !mod && !alt) { stop(); return act(() => openNote(id, field)); }
+    if (code === "Comma" && !shift && zoomKey) { stop(); return act(zoomOut); }
+    if (k === "Enter" && !mod && !alt && !shift) {
+      stop();
+      if (!c.collapsed) { document.execCommand("delete"); c.start = caret(ed)?.start ?? c.start; }
+      return act(() => (field === "title" ? enterTitle() : enter(id, live(ed), c)));
+    }
+    if (field === "title") {
+      if (k === "Tab") stop();
+      else if (k === "ArrowDown" && !mod && !alt && !shift && onLastLine(ed, c)) { stop(); moveVert(ed, 1); }
+      else if (k === "ArrowRight" && !mod && !alt && !shift && c.collapsed && c.start === len) { stop(); jump(ed, 1); }
+      return;
+    }
+    if (k === "Enter" && mod && !alt) { stop(); return act(() => toggleComplete(id)); }
+    if (k === "Tab" && !mod && !alt) { stop(); return act(() => (shift ? outdent(id, live(ed)) : indent(id))); }
+    if (k === "Backspace" && mod && shift) { stop(); return act(() => removeItem(id)); }
+    if (k === "Backspace" && !mod && !alt && c.collapsed && c.start === 0) { stop(); return act(() => backspaceAtStart(id, live(ed))); }
+    if (k === "Delete" && !mod && !alt && c.collapsed && c.start === len) { stop(); return act(() => deleteAtEnd(id, live(ed))); }
+    if (shift && (k === "ArrowUp" || k === "ArrowDown") && zoomKey) { stop(); return act(() => moveSibling(id, k === "ArrowUp" ? -1 : 1)); }
+    if (mod && !alt && !shift && (k === "ArrowUp" || k === "ArrowDown")) { stop(); return act(() => setOpen(id, k === "ArrowDown")); }
+    if (ev.ctrlKey && !alt && !shift && code === "Space") { stop(); return act(() => setOpen(id, !isOpen(id))); }
+    if (code === "Period" && !shift && zoomKey) { stop(); return act(() => zoomInto(id)); }
+    if (alt && (MAC ? ev.metaKey || ev.ctrlKey : ev.ctrlKey) && /^Digit\d$/.test(code) && LAYOUT_KEYS[code.slice(5)]) {
+      stop();
+      return act(() => setLayout(id, LAYOUT_KEYS[code.slice(5)]));
+    }
+    if (shift && code === "KeyL" && zoomKey) { stop(); return copyLink(id).catch(onError); }
+    if (alt && shift && !mod && code === "KeyA") { stop(); return sendToAgent(id); }
+    if (!mod && !alt && !shift) {
+      if (k === "ArrowUp" && onFirstLine(ed, c)) { stop(); moveVert(ed, -1); }
+      else if (k === "ArrowDown" && onLastLine(ed, c)) { stop(); moveVert(ed, 1); }
+      else if (k === "ArrowLeft" && c.collapsed && c.start === 0) { stop(); jump(ed, -1); }
+      else if (k === "ArrowRight" && c.collapsed && c.start === len) { stop(); jump(ed, 1); }
+    }
+  }
+
+  function onInput(ev) {
+    const ed = ev.target.closest?.("#page [data-field]");
+    if (ed) scheduleCommit(ed);
+  }
+
+  function onFocusOut(ev) {
+    const ed = ev.target.closest?.("#page [data-field]");
+    if (!ed) return;
+    clearTimeout(S.commitTimer);
+    commit(ed);
+    const f = ed.dataset.field;
+    if ((f === "note" || f === "titlenote") && S.noteOpen === ed.dataset.id && !node(ed.dataset.id)?.note) {
+      S.noteOpen = null;
+    }
+  }
+
+  function onPaste(ev) {
+    const ed = ev.target.closest?.("#page [data-field]");
+    if (!ed) return;
+    ev.preventDefault();
+    const text = ev.clipboardData.getData("text/plain");
+    const note = ed.dataset.field.endsWith("note");
+    if (note || ed.dataset.field === "title" || !text.trim().includes("\n")) {
+      document.execCommand("insertText", false, note ? text : text.replace(/\s*\n\s*/g, " "));
+      return;
+    }
+    act(() => pasteLines(ed.dataset.id, live(ed), text));
+  }
+
+  function onClick(ev) {
+    if (S.suppressClick) {           // the click that ends a drag isn't a zoom
+      S.suppressClick = false;
+      ev.preventDefault();
+      return;
+    }
+    const a = ev.target.closest(".wf-name a, .wf-title a");
+    if (a) {
+      ev.preventDefault();
+      if (ev.ctrlKey || ev.metaKey) { slate.copy(a.getAttribute("href")); flash("Link copied."); }
+      return;
+    }
+    const actEl = ev.target.closest("[data-act]");
+    if (!actEl) {
+      if (ev.target === $("page")) {
+        const eds = editables();
+        if (eds.length) focusEd(eds.at(-1), -1);
+      }
+      return;
+    }
+    const id = actEl.closest(".wf-item")?.dataset.id;
+    switch (actEl.dataset.act) {
+      case "toggle": return act(() => setOpen(id, !isOpen(id)));
+      case "zoom": return act(() => zoomInto(id));
+      case "check": return act(() => toggleComplete(id));
+      case "add": return act(addAtEnd);
+      case "agent": return sendToAgent(id);
+    }
+  }
+
+  // Keep the caret where it is when a bullet, arrow or box is clicked.
+  function onMouseDown(ev) {
+    if (ev.target.closest(".wf-arrow, .wf-bullet, .wf-check, .wf-tool")) ev.preventDefault();
+  }
+
+  // ---- drag to move -----------------------------------------------------------------------
+  //
+  // Pointer events, not HTML5 drag and drop: CodeForge turns on OS file
+  // drops, which leaves HTML5 DnD dead inside WebView2 (repo gotcha 189).
+  // Grab a bullet and move it; a line shows where it lands. How far right the
+  // pointer is picks the depth, among the depths that gap allows: from the
+  // row below's depth up to one deeper than the row above — so right of the
+  // bullet above nests under it, as in Workflowy. A press that doesn't move
+  // is still a click: zoom, or tick the box.
+
+  const DRAG_START_PX = 4;
+
+  const depthOf = (item) => {
+    let d = 0;
+    for (let p = item.parentElement.closest(".wf-item"); p; p = p.parentElement.closest(".wf-item")) d++;
+    return d;
+  };
+
+  function onPointerDown(ev) {
+    if (ev.button !== 0 || S.search) return;
+    const handle = ev.target.closest(".wf-handle");
+    const item = handle?.closest(".wf-item");
+    if (!item) return;
+    ev.preventDefault();             // no text selection; the caret stays put
+    handle.setPointerCapture(ev.pointerId);
+    S.drag = { id: item.dataset.id, item, handle, pointerId: ev.pointerId, x0: ev.clientX, y0: ev.clientY,
+      started: false };
+  }
+
+  function beginDrag(d) {
+    flushEdit();
+    d.started = true;
+    d.depth = depthOf(d.item);
+    d.grabDX = d.x0 - d.handle.getBoundingClientRect().left;
+    d.item.classList.add("wf-dragging");
+    document.body.classList.add("wf-drag-active");
+    d.ghost = Object.assign(el("div", "wf-ghost"), { textContent: plainText(node(d.id)?.name ?? "") || "Untitled" });
+    d.line = el("div", "wf-drop");
+    d.line.hidden = true;
+    document.body.append(d.ghost, d.line);
+    measureRows(d);
+    d.scrollLoop = requestAnimationFrame(() => autoScroll(d));
+  }
+
+  // Every row that could sit next to the drop, in page order: the dragged
+  // bullet and everything under it are out of the running.
+  function measureRows(d) {
+    d.rows = [];
+    for (const item of $("page").querySelectorAll(".wf-item")) {
+      if (d.item.contains(item) || item.dataset.id === d.id) continue;
+      const line = item.querySelector(":scope > .wf-line");
+      const handle = line.querySelector(".wf-handle") ?? line;
+      d.rows.push({ item, id: item.dataset.id, depth: depthOf(item), line: line.getBoundingClientRect(), x: handle.getBoundingClientRect().left });
+    }
+    const x0 = d.handle.getBoundingClientRect().left;
+    const nested = d.rows.find((r, i) => r.depth > 0 && d.rows[i - 1]?.depth === r.depth - 1);
+    const parentRow = nested && d.rows[d.rows.indexOf(nested) - 1];
+    d.indent = nested ? nested.x - parentRow.x : 23;
+    d.baseX = x0 - d.depth * d.indent;
+  }
+
+  function pickTarget(d) {
+    const rows = d.rows;
+    let b = rows.findIndex((r) => r.line.top + r.line.height / 2 > d.py);
+    if (b < 0) b = rows.length;
+    d.target = null;
+    {
+      const A = rows[b - 1];
+      const B = rows[b];
+      const maxD = A ? A.depth + 1 : 0;
+      const minD = B ? B.depth : 0;
+      if ((A || B) && minD <= maxD) {
+        const want = Math.round((d.px - d.grabDX - d.baseX) / d.indent);
+        const depth = Math.max(minD, Math.min(maxD, want));
+        const y = B ? B.line.top : A.item.getBoundingClientRect().bottom;
+        d.target = { depth, b, y };
+      }
+    }
+    const t = d.target;
+    d.line.hidden = !t;
+    if (t) {
+      const left = d.baseX + t.depth * d.indent;
+      Object.assign(d.line.style, { left: left + "px", top: t.y - 1 + "px", width: Math.max(40, $("page").getBoundingClientRect().right - left - 24) + "px" });
+    }
+  }
+
+  function onPointerMove(ev) {
+    const d = S.drag;
+    if (!d || ev.pointerId !== d.pointerId) return;
+    if (!d.started) {
+      if (Math.hypot(ev.clientX - d.x0, ev.clientY - d.y0) < DRAG_START_PX) return;
+      beginDrag(d);
+    }
+    d.px = ev.clientX;
+    d.py = ev.clientY;
+    Object.assign(d.ghost.style, { left: d.px + 14 + "px", top: d.py + 10 + "px" });
+    pickTarget(d);
+  }
+
+  // Near the top or bottom edge the page scrolls, so a bullet can travel
+  // further than the screen.
+  function autoScroll(d) {
+    if (S.drag !== d) return;
+    const top = $("bar").getBoundingClientRect().bottom + 32;
+    const step = d.py < top ? -14 : d.py > innerHeight - 32 ? 14 : 0;
+    if (step) {
+      const y = scrollY;
+      scrollBy(0, step);
+      if (scrollY !== y) { measureRows(d); pickTarget(d); }
+    }
+    d.scrollLoop = requestAnimationFrame(() => autoScroll(d));
+  }
+
+  function endDrag(d) {
+    cancelAnimationFrame(d.scrollLoop);
+    d.item.classList.remove("wf-dragging");
+    document.body.classList.remove("wf-drag-active");
+    d.ghost?.remove();
+    d.line?.remove();
+    if (S.drag === d) S.drag = null;
+  }
+
+  // The click that follows a drag — finished or cancelled with Esc — is
+  // not a zoom or a tick.
+  function swallowClick() {
+    S.suppressClick = true;
+    setTimeout(() => (S.suppressClick = false), 0);
+  }
+
+  function onPointerUp(ev) {
+    if (!S.drag && S.dragCancelled === ev.pointerId) {
+      S.dragCancelled = null;
+      return swallowClick();
+    }
+    const d = S.drag;
+    if (!d || ev.pointerId !== d.pointerId) return;
+    S.drag = null;
+    if (!d.started) return;          // a plain click: zoom or tick, as before
+    endDrag(d);
+    swallowClick();
+    if (ev.type === "pointerup" && d.target) drop(d);
+  }
+
+  function drop(d) {
+    const t = d.target;
+    // Where it lands: first child of the row above, or right after that
+    // row's ancestor at the chosen depth, in that ancestor's parent.
+    const rows = d.rows;
+    const A = rows[t.b - 1];
+    const upFrom = (i, depth) => { for (let j = i; j >= 0; j--) if (rows[j].depth === depth) return j; return -1; };
+    let parent;
+    let after = null;
+    if (!A || t.depth === A.depth + 1) parent = A ? A.id : zoomId();
+    else {
+      const anc = upFrom(t.b - 1, t.depth);
+      after = rows[anc].id;
+      parent = t.depth === 0 ? zoomId() : rows[upFrom(anc, t.depth - 1)].id;
+    }
+    const id = d.id;
+    act(async () => {
+      if (node(parent)?.kids == null) await loadKids([parent]);
+      const n = node(id);
+      const list = listOf(parent).filter((x) => x !== id);
+      const index = after ? list.indexOf(after) + 1 : 0;
+      const from = { parent: n.parent, index: listOf(n.parent).indexOf(id) };
+      if (from.parent === parent && from.index === index) return;
+      if (parent !== zoomId()) { S.expanded.add(parent); saveExpanded(); }
+      run([{ t: "move", id, parent, index }], [{ t: "move", id, ...from }]);
+    });
+  }
+
+  function cancelDrag() {
+    const d = S.drag;
+    if (!d) return;
+    S.drag = null;
+    if (d.started) {
+      endDrag(d);
+      S.dragCancelled = d.pointerId;
+    }
+  }
+
+  // ---- wiring (re-run safe) ----------------------------------------------------------------
+
+  for (const [target, type, fn, capture] of window.__wfListeners ?? []) target.removeEventListener(type, fn, capture);
+  (window.__wfUnsub ?? []).forEach((u) => u?.());
+  window.__wfListeners = [
+    [document, "keydown", onKey, true],
+    [$("page"), "input", onInput, false],
+    [$("page"), "focusout", onFocusOut, false],
+    [$("page"), "paste", onPaste, false],
+    [$("page"), "click", onClick, false],
+    [$("page"), "mousedown", onMouseDown, false],
+    [$("page"), "pointerdown", onPointerDown, false],
+    [document, "pointermove", onPointerMove, false],
+    [document, "pointerup", onPointerUp, false],
+    [document, "pointercancel", onPointerUp, false],
+    // Coming back from Workflowy usually means clicking into the slate.
+    [window, "focus", () => Date.now() - S.lastSync > 2000 && pollNow(), false],
+    [document, "pointerover", onBulletHover, false],
+    [$("page"), "contextmenu", onRowMenu, false],
+    [document, "pointerdown", (ev) => {
+      if (!ev.target.closest("#moreMenu, #moreBtn")) $("moreMenu").hidden = true;
+      if (!ev.target.closest("#bulletMenu")) closeBulletMenu();
+    }, true],
+    [window, "scroll", () => { closeBulletMenu(); $("moreMenu").hidden = true; }, true],
+  ];
+  for (const [target, type, fn, capture] of window.__wfListeners) target.addEventListener(type, fn, capture);
+  window.__wfUnsub = [
+    slate.on("preferences", applyPrefs),
+    // A key set, replaced or cleared in the tab's settings takes effect at once.
+    slate.on("tab-settings", onTabSettings),
+    slate.on("visibility", ({ visible }) => {
+      S.visible = visible;
+      if (visible) pollNow();
+      else clearTimeout(S.pollTimer);
+    }),
+    slate.backend.on("sync", (d) => {
+      S.pending = d.pending;
+      if (d.error) {
+        S.syncError = d.error;
+        notice("A change didn't reach Workflowy: " + d.error.message, "error", ["Reload", reloadAll]);
+      }
+      paintSync();
+    }),
+    // Streamer mode switched, or its hidden list changed: what we hold was
+    // masked (or not) for the old setting, so draw it again from the helper.
+    slate.backend.on("streamer", (d) => {
+      paintStreamer(d);
+      S.N.clear();
+      S.undo.length = S.redo.length = 0;
+      if (!$("page").hidden) refreshView().catch(onError);
+    }),
+    // Workflowy answered "too many requests": the helper waits and resends.
+    slate.backend.on("rate", ({ until }) => {
+      S.rateUntil = until;
+      paintSync();
+      setTimeout(paintSync, Math.max(0, until - Date.now()) + 100);
+    }),
+    slate.backend.on("model", (d) => {
+      if (d.state === "ready") {
+        S.full = true;
+        S.loadedAt = Date.now();
+        refreshView().then(() => S.searchPending && runSearch(), onError);
+      } else if (d.state === "failed") {
+        notice(`The full outline didn't load (${d.code ?? "error"}) — browsing still works; search waits for it. Retrying shortly.`, "warn");
+      }
+      paintSync();
+    }),
+  ];
+
+  $("q").oninput = () => { clearTimeout(S.searchTimer); S.searchTimer = setTimeout(runSearch, 250); };
+  $("q").onkeydown = (ev) => {
+    if (ev.key === "Escape") {
+      ev.preventDefault();
+      closeSearch();
+      const first = editables()[0];
+      if (first) focusEd(first, -1);
+    } else if (ev.key === "Enter") {
+      ev.preventDefault();
+      const hit = S.search && [...S.search.hits].map((h) => edFor(h)).find(Boolean);
+      if (hit) focusEd(hit, -1);
+    }
+  };
+  $("sync").onclick = () => (S.syncError || S.pollDelay > POLL_MS) && reloadAll();
+  $("trail").onclick = (ev) => {
+    const b = ev.target.closest("[data-i]");
+    if (b) act(() => setZoom(S.zoom.slice(0, Number(b.dataset.i) + 1)));
+  };
+  $("searchBtn").onclick = focusSearch;
+  $("searchBtn").title = `Search (${keyLabel("Ctrl+K", "⌘K")})`;
+  $("q").onblur = () => { if (!$("q").value.trim()) setTimeout(() => document.activeElement !== $("q") && !$("q").value.trim() && closeSearch(), 150); };
+  $("moreBtn").onclick = toggleMoreMenu;
+  $("kDone").textContent = keyLabel("Ctrl+O", "⌘O");
+  $("kKeys").textContent = keyLabel("Ctrl+/", "⌘/");
+  $("miDone").onclick = () => { $("moreMenu").hidden = true; toggleShowDone(); };
+  $("miReload").onclick = () => { $("moreMenu").hidden = true; reloadAll(); };
+  $("miKeys").onclick = () => { $("moreMenu").hidden = true; $("help").hidden = false; };
+  $("miSettings").onclick = () => { $("moreMenu").hidden = true; slate.openTabSettings(); };
+  $("helpClose").onclick = () => ($("help").hidden = true);
+  $("bulletMenu").onclick = (ev) => {
+    const b = ev.target.closest("[data-cmd]");
+    if (b) runBulletCommand(b.dataset.cmd, $("bulletMenu").dataset.id);
+  };
+  $("setupOpen").onclick = () => slate.openTabSettings();
+  $("takeoverBtn").onclick = takeOver;
+
+  function applyPrefs(p) {
+    const s = p?.fonts?.session;
+    if (!s) return;
+    const root = document.documentElement.style;
+    root.setProperty("--wf-font", s.family);
+    root.setProperty("--wf-size", s.size + "px");
+    root.setProperty("--wf-code", s.codeFamily);
+  }
+
+  // ---- boot --------------------------------------------------------------------------------
+
+  // Saved state from before 1.0: the starred folders are gone, and a zoom
+  // path that started at the Folders page was replaced by Home. An undefined
+  // value drops the key, since the state file is written as JSON.
+  {
+    const old = slate.readState();
+    if ("folders" in old) slate.writeState("folders", undefined);
+    if (Array.isArray(old.zoom) && old.zoom[0]?.id !== ROOT) saveZoom();
+  }
+  $("helpKeys").replaceChildren(...HELP_KEYS.flatMap(([win, mac, what]) => [
+    Object.assign(el("dt"), { textContent: keyLabel(win, mac) }),
+    Object.assign(el("dd"), { textContent: what }),
+  ]));
+  applyPrefs(slate.readPreferences());
+  // The first backend call is what asks you to approve running the program.
+  start().catch(onError);
+</script>

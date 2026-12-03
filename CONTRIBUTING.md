@@ -66,7 +66,7 @@ the catalog:
   icon, kebab-case, or one of Starling's older names (`timer`, `pencil`,
   `list-checks`…).
 - **`apiVersion`**: the slate API you wrote it against. It can't be newer than
-  the newest released Starling (11 today); CI checks.
+  the newest released Starling (21 today); CI checks.
 - **`permissions`, `feed`, `backend`, `files`**: what it reaches and what it
   runs. The slate guide in Starling (`slate_guide`, topics `bridge` and
   `packages`) has the details.

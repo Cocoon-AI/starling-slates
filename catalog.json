@@ -3,113 +3,50 @@
   "name": "Starling Slates",
   "repo": "Cocoon-AI/starling-slates",
   "categories": [
-    {
-      "id": "focus",
-      "label": "Focus"
-    },
-    {
-      "id": "agents",
-      "label": "Agents"
-    },
-    {
-      "id": "dev-tools",
-      "label": "Dev tools"
-    }
+    { "id": "focus", "label": "Focus" },
+    { "id": "agents", "label": "Agents" },
+    { "id": "dev-tools", "label": "Dev tools" }
   ],
   "slates": {
     "chromium": {
       "category": "dev-tools",
-      "tags": [
-        "browser",
-        "web"
-      ],
-      "author": {
-        "github": "davekalina",
-        "name": "David Kalina"
-      },
-      "dev": {
-        "files": [
-          "sync.mjs"
-        ]
-      }
+      "tags": ["browser", "web"],
+      "author": { "github": "davekalina", "name": "David Kalina" },
+      "dev": { "files": ["sync.mjs"] }
     },
     "context-inspector": {
       "category": "agents",
-      "tags": [
-        "context",
-        "skills",
-        "mcp",
-        "claude-code",
-        "codex"
-      ],
-      "author": {
-        "github": "davekalina",
-        "name": "David Kalina"
-      }
+      "tags": ["context", "skills", "mcp", "claude-code", "codex"],
+      "author": { "github": "davekalina", "name": "David Kalina" }
     },
     "diagram": {
       "category": "focus",
-      "tags": [
-        "screenshots",
-        "annotation"
-      ],
-      "author": {
-        "github": "davekalina",
-        "name": "David Kalina"
-      },
+      "tags": ["screenshots", "annotation"],
+      "author": { "github": "davekalina", "name": "David Kalina" },
       "default": true
     },
     "docker": {
       "category": "dev-tools",
-      "tags": [
-        "docker",
-        "containers",
-        "compose"
-      ],
-      "author": {
-        "github": "crhinehart-sts",
-        "name": "Chris Rhinehart"
-      }
+      "tags": ["docker", "containers", "compose"],
+      "author": { "github": "crhinehart-sts", "name": "Chris Rhinehart" }
     },
     "pomodoro": {
       "category": "focus",
-      "tags": [
-        "timer",
-        "productivity"
-      ],
-      "author": {
-        "github": "crhinehart-sts",
-        "name": "Chris Rhinehart"
-      }
+      "tags": ["timer", "productivity"],
+      "author": { "github": "crhinehart-sts", "name": "Chris Rhinehart" }
     },
     "todays-wip": {
       "category": "agents",
-      "tags": [
-        "sessions",
-        "todo"
-      ],
-      "author": {
-        "github": "davekalina",
-        "name": "David Kalina"
-      },
+      "tags": ["sessions", "todo"],
+      "author": { "github": "davekalina", "name": "David Kalina" },
       "dev": {
-        "files": [
-          "build.mjs",
-          "parts.mjs",
-          "marks.mjs",
-          "ui.css",
-          "ui.js",
-          "sync.mjs"
-        ],
+        "files": ["build.mjs", "parts.mjs", "marks.mjs", "ui.css", "ui.js", "sync.mjs"],
         "build": "build.mjs"
       }
     },
     "todays-wip-design": {
       "internal": true,
-      "author": {
-        "github": "davekalina",
-        "name": "David Kalina"
-      },
+      "author": { "github": "davekalina", "name": "David Kalina" },
       "dev": {
         "files": [
           "build.mjs",
@@ -130,6 +67,12 @@
         ],
         "build": "build.mjs"
       }
+    },
+    "workflowy": {
+      "category": "focus",
+      "tags": ["outline", "notes", "workflowy"],
+      "author": { "github": "davekalina", "name": "David Kalina" },
+      "dev": { "files": ["cover.mjs"] }
     }
   }
 }

@@ -170,7 +170,9 @@
     duplicate: '<rect x="2.5" y="2.5" width="10" height="10" rx="1.5"/><path d="M5.5 15.5h8a2 2 0 0 0 2-2v-8"/>',
     caret: '<path d="M5 7 9 11l4-4"/>',
     headA: '<path d="M16 9H3"/><path d="M7 5 3 9l4 4"/>',
-    headB: '<path d="M2 9h13"/><path d="m11 5 4 4-4 4"/>'
+    headB: '<path d="M2 9h13"/><path d="m11 5 4 4-4 4"/>',
+    group: '<rect x="4" y="4" width="5.5" height="5.5" rx="1"/><rect x="8.5" y="8.5" width="5.5" height="5.5" rx="1"/><path d="M2 5V2.5A.5.5 0 0 1 2.5 2H5M13 2h2.5a.5.5 0 0 1 .5.5V5M16 13v2.5a.5.5 0 0 1-.5.5H13M5 16H2.5a.5.5 0 0 1-.5-.5V13"/>',
+    ungroup: '<rect x="3" y="3" width="5.5" height="5.5" rx="1"/><rect x="9.5" y="9.5" width="5.5" height="5.5" rx="1"/><path d="M12 3h3v3M6 15H3v-3"/>'
   };
   function icon(n) { return '<svg viewBox="0 0 18 18">' + ICONS[n] + "</svg>"; }
   function ibtn(name, tip, attrs) {
@@ -262,7 +264,8 @@
   // of everything on it.
   var doc = { items: [], next: 1 };
   var view = { scale: 1, tx: 0, ty: 0 };
-  var tool = "select", sel = null, ghost = null, images = {}, cropping = null;
+  var tool = "select", sel = [], ghost = null, images = {}, cropping = null;
+  var arrowSnapPt = null, arrowSnapShape = null;
   var clipMode = false, attachments = [];
   var style = { stroke: "token:accent", fill: "none", ink: "token:strong", strokeW: 2, font: "code", size: 16 };
   // Each shape kind remembers its own look: give a diamond an 8 px border
@@ -283,15 +286,16 @@
   }
   /** Remember a field on the kind it was set on, or on `style` for the
    *  kinds that share one. */
-  function remember(it, key, value) {
+  function remember(it, key, value, deferWrite) {
     if (SHAPE_DEFAULTS[it.kind] && SHAPE_FIELDS.indexOf(key) >= 0) {
       (shapeStyle[it.kind] = shapeStyle[it.kind] || {})[key] = value;
-      slate.writeState("shapeStyle", shapeStyle);
-      return;
+      if (!deferWrite) slate.writeState("shapeStyle", shapeStyle);
+      return true;
     }
     // A line of width 0 stays on the one line it was set on: carried over,
     // every arrow after it would draw invisible.
     if (key !== "strokeW" || value > 0) style[key] = value;
+    return false;
   }
   var undoStack = [], redoStack = [], pendingPath = null;
 
@@ -310,7 +314,81 @@
     for (var i = 0; i < doc.items.length; i++) if (doc.items[i].id === id) return doc.items[i];
     return null;
   }
-  function selected() { return sel == null ? null : byId(sel); }
+  function isSelected(id) { return sel.indexOf(id) >= 0; }
+  function selectedItems() {
+    if (!sel.length) return [];
+    return doc.items.filter(function (it) { return sel.indexOf(it.id) >= 0; });
+  }
+  function selected() {
+    var items = selectedItems();
+    return items.length === 1 ? items[0] : null;
+  }
+  function topGroup(it) {
+    return (it && it.groups && it.groups.length) ? it.groups[it.groups.length - 1] : null;
+  }
+  function expandToGroup(it) {
+    if (!it) return [];
+    var g = topGroup(it);
+    if (g == null) return [it];
+    return doc.items.filter(function (x) { return topGroup(x) === g; });
+  }
+  function dedupeIds(ids) {
+    var seen = {}, out = [];
+    for (var i = 0; i < ids.length; i++) {
+      var id = ids[i];
+      if (!seen[id] && byId(id)) { seen[id] = true; out.push(id); }
+    }
+    return out;
+  }
+  function idMapOf(items) {
+    var m = {};
+    for (var i = 0; i < items.length; i++) m[items[i].id] = true;
+    return m;
+  }
+  function selectionBox(items) {
+    if (!items || !items.length) return null;
+    var x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
+    for (var i = 0; i < items.length; i++) {
+      var q = box(items[i]);
+      x1 = Math.min(x1, q.x); y1 = Math.min(y1, q.y);
+      x2 = Math.max(x2, q.x + q.w); y2 = Math.max(y2, q.y + q.h);
+    }
+    return { x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
+  }
+  function isSingleGroup(items) {
+    if (!items || items.length < 2) return false;
+    var g = topGroup(items[0]);
+    if (g == null) return false;
+    for (var i = 1; i < items.length; i++) if (topGroup(items[i]) !== g) return false;
+    var members = 0;
+    for (var j = 0; j < doc.items.length; j++) if (topGroup(doc.items[j]) === g) members++;
+    return members === items.length;
+  }
+  function hasAnyGroup(items) {
+    for (var i = 0; i < items.length; i++) if (topGroup(items[i]) != null) return true;
+    return false;
+  }
+  function cleanupGroups() {
+    var counts = {};
+    doc.items.forEach(function (it) {
+      if (!it.groups) return;
+      it.groups.forEach(function (g) { counts[g] = (counts[g] || 0) + 1; });
+    });
+    doc.items.forEach(function (it) {
+      if (!it.groups) return;
+      it.groups = it.groups.filter(function (g) { return counts[g] >= 2; });
+      if (!it.groups.length) delete it.groups;
+    });
+  }
+  function snapshotGeom(items) {
+    return items.map(function (it) {
+      if (it.kind === "ink") return { id: it.id, pts: JSON.parse(JSON.stringify(it.pts)) };
+      if (it.kind === "arrow") {
+        return { id: it.id, a: { x: it.a.x, y: it.a.y, item: it.a.item }, b: { x: it.b.x, y: it.b.y, item: it.b.item } };
+      }
+      return { id: it.id, x: it.x, y: it.y, w: it.w, h: it.h };
+    });
+  }
   function norm(x1, y1, x2, y2) {
     return { x: Math.min(x1, x2), y: Math.min(y1, y2), w: Math.abs(x2 - x1), h: Math.abs(y2 - y1) };
   }
@@ -371,7 +449,7 @@
    *  the corner handles or the shape's own edge. Where the line ATTACHES is
    *  a different point — `sidePoint`, on the outline itself. */
   function ports(it) {
-    if (!it || it.kind === "arrow" || it.kind === "ink" || it.kind === "text") return [];
+    if (!it || it.locked || it.kind === "arrow" || it.kind === "ink" || it.kind === "text") return [];
     var b = box(it), g = (SELECT_PAD + PORT_GAP) / view.scale;
     return [
       { side: "n", x: b.x + b.w / 2, y: b.y - g, id: it.id },
@@ -400,7 +478,8 @@
   function restore(json) {
     doc = JSON.parse(json);
     before = json;
-    sel = null;
+    sel = [];
+    arrowSnapPt = null; arrowSnapShape = null;
     // The items are new objects; anything holding one of the old ones — the
     // crop session holds the image it is cropping — is now pointing at a
     // shape that is no longer in the document.
@@ -460,9 +539,12 @@
       c.restore();
       return;
     }
-    var it = selected();
+    var items = selectedItems();
+    var it = items.length === 1 ? items[0] : null;
     c.save(); c.setTransform(scale, 0, 0, scale, tx, ty);
-    if (it) drawSelection(c, it, scale);
+    if (items.length) drawSelection(c, items, scale);
+    if (drag && drag.kind === "marquee") drawMarquee(c, norm(drag.ox, drag.oy, drag.x, drag.y), scale);
+    if (drag && drag.kind === "arrow-end") drawArrowSnap(c, scale);
     if (snapGuides.length) {
       c.save(); c.strokeStyle = token("--accent-default") || "#c86";
       c.lineWidth = 1 / view.scale; c.setLineDash([4 / view.scale, 4 / view.scale]);
@@ -481,12 +563,14 @@
     }
     // Ports on the selected shape and on whatever the cursor is over, so a
     // connection can start without selecting first.
-    var shown = {};
-    [it, hover === null ? null : byId(hover)].forEach(function (t) {
-      if (!t || shown[t.id]) return;
-      shown[t.id] = true;
-      drawPorts(c, t, scale);
-    });
+    if (items.length <= 1 && !(drag && (drag.kind === "marquee" || drag.kind === "arrow-end"))) {
+      var shown = {};
+      [it, hover === null ? null : byId(hover)].forEach(function (t) {
+        if (!t || shown[t.id]) return;
+        shown[t.id] = true;
+        drawPorts(c, t, scale);
+      });
+    }
     c.restore();
   }
   function clipRect(d) { return norm(d.ox, d.oy, d.x, d.y); }
@@ -664,24 +748,90 @@
     for (var i = 0; i < lines.length; i++) c.fillText(lines[i], x, y + i * lh);
   }
 
-  function drawSelection(c, it, scale) {
-    var dpr = window.devicePixelRatio || 1, k = scale / dpr;
+  function drawMarquee(c, r, scale) {
+    var k = scale / (window.devicePixelRatio || 1);
+    var accent = token("--accent-default") || "#c86";
     c.save();
-    c.strokeStyle = token("--accent-default") || "#c86"; c.lineWidth = 1.5 / k;
-    // An arrow is TWO ENDPOINTS, not a box: a bounding rectangle around a
-    // diagonal line is both ugly and a lie about what you can grab.
-    if (it.kind !== "arrow" && it.kind !== "ink") {
-      var b = box(it), pad = selectPad();
-      c.lineWidth = 1 / k;
-      c.strokeRect(b.x - pad, b.y - pad, b.w + pad * 2, b.h + pad * 2);
-      c.lineWidth = 1.5 / k;
+    c.fillStyle = accent; c.globalAlpha = 0.12;
+    c.fillRect(r.x, r.y, r.w, r.h);
+    c.strokeStyle = accent; c.globalAlpha = 0.9; c.lineWidth = 1.2 / k;
+    c.strokeRect(r.x, r.y, r.w, r.h);
+    c.restore();
+  }
+  function drawArrowSnap(c, scale) {
+    var k = scale / (window.devicePixelRatio || 1);
+    var accent = token("--accent-default") || "#c86";
+    var bg = token("--bg-surface") || "#fff";
+    c.save();
+    if (arrowSnapShape) {
+      var b = box(arrowSnapShape);
+      var sides = ["n", "e", "s", "w"];
+      c.fillStyle = bg; c.strokeStyle = accent; c.lineWidth = 1.4 / k;
+      for (var i = 0; i < sides.length; i++) {
+        var sp = sidePoint(b, sides[i]);
+        c.beginPath(); c.arc(sp.x, sp.y, 3.5 / k, 0, Math.PI * 2); c.fill(); c.stroke();
+      }
     }
-    // Hollow rings at the corners and side midpoints: a handle you drag, not a point you pull
-    // a line from. The port dots below are the filled counterpart.
-    var hs = handles(it), s = 5 / k;
-    c.fillStyle = token("--bg-surface") || "#fff";
-    for (var i = 0; i < hs.length; i++) {
-      c.beginPath(); c.arc(hs[i].x, hs[i].y, s, 0, Math.PI * 2); c.fill(); c.stroke();
+    if (arrowSnapPt) {
+      c.fillStyle = accent; c.strokeStyle = bg; c.lineWidth = 1.8 / k;
+      c.beginPath(); c.arc(arrowSnapPt.x, arrowSnapPt.y, 5 / k, 0, Math.PI * 2); c.fill(); c.stroke();
+    }
+    c.restore();
+  }
+
+  function drawSelection(c, items, scale) {
+    if (!items || !items.length) return;
+    var dpr = window.devicePixelRatio || 1, k = scale / dpr;
+    var accent = token("--accent-default") || "#c86";
+    c.save();
+    c.strokeStyle = accent; c.lineWidth = 1.5 / k;
+    if (items.length === 1) {
+      var it = items[0];
+      // An arrow is TWO ENDPOINTS, not a box: a bounding rectangle around a
+      // diagonal line is both ugly and a lie about what you can grab.
+      if (it.kind !== "arrow" && it.kind !== "ink") {
+        var b = box(it), pad = selectPad();
+        c.lineWidth = 1 / k;
+        c.strokeRect(b.x - pad, b.y - pad, b.w + pad * 2, b.h + pad * 2);
+        c.lineWidth = 1.5 / k;
+      }
+      // Hollow rings at the corners and side midpoints: a handle you drag, not a point you pull
+      // a line from. The port dots below are the filled counterpart.
+      var hs = handles(it), s = 5 / k;
+      c.fillStyle = token("--bg-surface") || "#fff";
+      for (var i = 0; i < hs.length; i++) {
+        c.beginPath(); c.arc(hs[i].x, hs[i].y, s, 0, Math.PI * 2); c.fill(); c.stroke();
+      }
+      c.restore();
+      return;
+    }
+    // Multi-selection or group: faint per-item outlines plus a unified outer frame.
+    var grouped = isSingleGroup(items);
+    c.save();
+    c.lineWidth = 1 / k;
+    c.globalAlpha = grouped ? 0.25 : 0.45;
+    if (!grouped) c.setLineDash([4 / k, 3 / k]);
+    for (var j = 0; j < items.length; j++) {
+      var m = items[j];
+      if (m.kind === "arrow") {
+        var ap = arrowPoints(m);
+        c.beginPath(); c.moveTo(ap[0].x, ap[0].y); c.lineTo(ap[1].x, ap[1].y); c.stroke();
+      } else {
+        var mb = box(m);
+        c.strokeRect(mb.x, mb.y, mb.w, mb.h);
+      }
+    }
+    c.restore();
+    var ub = selectionBox(items), upad = selectPad();
+    c.lineWidth = 1.2 / k;
+    c.strokeRect(ub.x - upad, ub.y - upad, ub.w + upad * 2, ub.h + upad * 2);
+    if (!items.some(function (x) { return x.locked; })) {
+      c.lineWidth = 1.5 / k;
+      var mhs = handlesForBox(ub), ms = 5 / k;
+      c.fillStyle = token("--bg-surface") || "#fff";
+      for (var n = 0; n < mhs.length; n++) {
+        c.beginPath(); c.arc(mhs[n].x, mhs[n].y, ms, 0, Math.PI * 2); c.fill(); c.stroke();
+      }
     }
     c.restore();
   }
@@ -698,14 +848,8 @@
     }
     c.restore();
   }
-  function handles(it) {
-    if (it.locked) return [];
-    if (it.kind === "arrow") {
-      var p = arrowPoints(it);
-      return [{ x: p[0].x, y: p[0].y, end: "a" }, { x: p[1].x, y: p[1].y, end: "b" }];
-    }
-    if (it.kind === "ink") return [];
-    var b = box(it), p = selectPad();
+  function handlesForBox(b) {
+    var p = selectPad();
     return [
       { x: b.x - p, y: b.y - p, cx: -1, cy: -1 }, { x: b.x + b.w + p, y: b.y - p, cx: 1, cy: -1 },
       { x: b.x - p, y: b.y + b.h + p, cx: -1, cy: 1 }, { x: b.x + b.w + p, y: b.y + b.h + p, cx: 1, cy: 1 },
@@ -715,15 +859,22 @@
       { x: b.x + b.w + p, y: b.y + b.h / 2, cx: 1, cy: 0 }
     ];
   }
+  function handles(it) {
+    if (it.locked) return [];
+    if (it.kind === "arrow") {
+      var p = arrowPoints(it);
+      return [{ x: p[0].x, y: p[0].y, end: "a" }, { x: p[1].x, y: p[1].y, end: "b" }];
+    }
+    if (it.kind === "ink") return [];
+    return handlesForBox(box(it));
+  }
   // The whole selection edge is draggable, not just its midpoint handle.
-  function resizeAt(it, p) {
-    if (!it || it.locked) return null;
-    var hs = handles(it), tolerance = 6 / view.scale;
+  function resizeAtBox(b, p) {
+    var hs = handlesForBox(b), tolerance = 6 / view.scale;
     for (var i = 0; i < hs.length; i++) {
       if (Math.hypot(p.x - hs[i].x, p.y - hs[i].y) <= tolerance) return hs[i];
     }
-    if (it.kind === "arrow" || it.kind === "ink") return null;
-    var b = box(it), pad = selectPad();
+    var pad = selectPad();
     if (p.x >= b.x - pad && p.x <= b.x + b.w + pad) {
       if (Math.min(Math.abs(p.y - b.y + pad), Math.abs(p.y - b.y)) <= tolerance) return { cx: 0, cy: -1 };
       if (Math.min(Math.abs(p.y - b.y - b.h - pad), Math.abs(p.y - b.y - b.h)) <= tolerance) return { cx: 0, cy: 1 };
@@ -734,12 +885,33 @@
     }
     return null;
   }
+  function resizeAt(it, p) {
+    if (!it || it.locked) return null;
+    if (it.kind === "arrow") {
+      var hs = handles(it), tolerance = 6 / view.scale;
+      for (var i = 0; i < hs.length; i++) {
+        if (Math.hypot(p.x - hs[i].x, p.y - hs[i].y) <= tolerance) return hs[i];
+      }
+      return null;
+    }
+    if (it.kind === "ink") return null;
+    return resizeAtBox(box(it), p);
+  }
+  function resizeAtSelection(items, p) {
+    if (!items || !items.length) return null;
+    if (items.length === 1) return resizeAt(items[0], p);
+    if (items.some(function (x) { return x.locked; })) return null;
+    return resizeAtBox(selectionBox(items), p);
+  }
 
   var snapGuides = [];
-  function snapAxis(values, axis, it) {
+  function snapAxis(values, axis, exclude) {
     var best = 6 / view.scale, delta = 0, guide = null;
     var targets = doc.items.filter(function (t) {
-      return t !== it && t.kind !== "arrow" && t.kind !== "ink";
+      if (t.kind === "arrow" || t.kind === "ink") return false;
+      if (exclude && exclude.id != null) return t !== exclude;
+      if (exclude && exclude[t.id]) return false;
+      return true;
     });
     targets.forEach(function (t) {
       var b = box(t), start = b[axis], size = axis === "x" ? b.w : b.h;
@@ -780,6 +952,53 @@
     snapGuides = snapGuides.filter(function (g) {
       return g.value === t[g.axis] || g.value === t[g.axis] + (g.axis === "x" ? t.w : t.h);
     });
+  }
+  function resizeMultiBox(d, p, bypass) {
+    var b = d.b, h = d.h;
+    var x1 = b.x, y1 = b.y, x2 = b.x + b.w, y2 = b.y + b.h;
+    var minW = 28, minH = 22;
+    var dx = p.x - d.ox, dy = p.y - d.oy;
+    if (b.w > 0) {
+      if (h.cx < 0) x1 += dx; else if (h.cx > 0) x2 += dx;
+    }
+    if (b.h > 0) {
+      if (h.cy < 0) y1 += dy; else if (h.cy > 0) y2 += dy;
+    }
+    if (!bypass) {
+      if (b.w > 0) {
+        if (h.cx < 0) x1 += snapAxis([x1], "x", d.exclude); else if (h.cx > 0) x2 += snapAxis([x2], "x", d.exclude);
+      }
+      if (b.h > 0) {
+        if (h.cy < 0) y1 += snapAxis([y1], "y", d.exclude); else if (h.cy > 0) y2 += snapAxis([y2], "y", d.exclude);
+      }
+    }
+    if (b.w > 0) {
+      if (h.cx < 0) x1 = Math.min(x1, x2 - minW); else if (h.cx > 0) x2 = Math.max(x2, x1 + minW);
+    }
+    if (b.h > 0) {
+      if (h.cy < 0) y1 = Math.min(y1, y2 - minH); else if (h.cy > 0) y2 = Math.max(y2, y1 + minH);
+    }
+    snapGuides = snapGuides.filter(function (g) {
+      return g.axis === "x" ? (g.value === x1 || g.value === x2) : (g.value === y1 || g.value === y2);
+    });
+    var sx = b.w > 0 ? (x2 - x1) / b.w : 1;
+    var sy = b.h > 0 ? (y2 - y1) / b.h : 1;
+    for (var i = 0; i < d.items.length; i++) {
+      var it = d.items[i], s = d.snaps[i];
+      if (it.kind === "ink") {
+        it.pts = s.pts.map(function (pt) {
+          return { x: x1 + (pt.x - b.x) * sx, y: y1 + (pt.y - b.y) * sy };
+        });
+      } else if (it.kind === "arrow") {
+        if (!it.a.item) { it.a.x = x1 + (s.a.x - b.x) * sx; it.a.y = y1 + (s.a.y - b.y) * sy; }
+        if (!it.b.item) { it.b.x = x1 + (s.b.x - b.x) * sx; it.b.y = y1 + (s.b.y - b.y) * sy; }
+      } else {
+        it.x = Math.round(x1 + (s.x - b.x) * sx);
+        it.y = Math.round(y1 + (s.y - b.y) * sy);
+        it.w = Math.max(12, Math.round(s.w * sx));
+        it.h = Math.max(12, Math.round(s.h * sy));
+      }
+    }
   }
 
   // ------------------------------------------------------------------- crop
@@ -846,7 +1065,7 @@
     // The whole session is ONE undo step: the drags do not commit, so
     // `before` still holds the pre-crop document when the crop is finished.
     cropping = { it: it, full: fullRect(it), start: cropState(it) };
-    sel = it.id;
+    sel = [it.id];
     setTool("select");
     chip("drag the edges in  ·  Enter when done");
     draw(); drawInspector();
@@ -863,6 +1082,7 @@
       it.x = s[0]; it.y = s[1]; it.w = s[2]; it.h = s[3];
       if (s[4]) it.crop = s[4]; else delete it.crop;
     }
+    sel = expandToGroup(it).map(function (x) { return x.id; });
     if (cropState(it) !== was.start) commit();
     else { save(); draw(); drawInspector(); }
   }
@@ -950,12 +1170,89 @@
     }
     return null;
   }
-  // What an arrow end may BIND to. Images are deliberately excluded: an
-  // arrow drawn across a screenshot points at a spot on the picture, not at
-  // the picture's edge — and since both ends usually land over the same
-  // image, binding them would collapse every arrow to a point.
-  /** A connection port under the pointer, on the selected or hovered shape. */
+  function boxesIntersect(a, b) {
+    return a.x <= b.x + b.w && a.x + a.w >= b.x && a.y <= b.y + b.h && a.y + a.h >= b.y;
+  }
+  function segIntersectsSeg(a, b, c, d) {
+    function ccw(p1, p2, p3) { return (p3.y - p1.y) * (p2.x - p1.x) - (p2.y - p1.y) * (p3.x - p1.x); }
+    function onSeg(p, q, r) {
+      return q.x >= Math.min(p.x, r.x) && q.x <= Math.max(p.x, r.x) &&
+        q.y >= Math.min(p.y, r.y) && q.y <= Math.max(p.y, r.y);
+    }
+    var d1 = ccw(c, d, a), d2 = ccw(c, d, b), d3 = ccw(a, b, c), d4 = ccw(a, b, d);
+    if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) return true;
+    if (d1 === 0 && onSeg(c, a, d)) return true;
+    if (d2 === 0 && onSeg(c, b, d)) return true;
+    if (d3 === 0 && onSeg(a, c, b)) return true;
+    if (d4 === 0 && onSeg(a, d, b)) return true;
+    return false;
+  }
+  function segIntersectsRect(a, b, r) {
+    if (inBox(a, r) || inBox(b, r)) return true;
+    var tl = { x: r.x, y: r.y }, tr = { x: r.x + r.w, y: r.y };
+    var br = { x: r.x + r.w, y: r.y + r.h }, bl = { x: r.x, y: r.y + r.h };
+    return segIntersectsSeg(a, b, tl, tr) || segIntersectsSeg(a, b, tr, br) ||
+      segIntersectsSeg(a, b, br, bl) || segIntersectsSeg(a, b, bl, tl);
+  }
+  function itemIntersectsRect(it, r) {
+    if (it.kind === "arrow") {
+      var p = arrowPoints(it);
+      return segIntersectsRect(p[0], p[1], r);
+    }
+    if (it.kind === "ink") {
+      if (!it.pts.length) return false;
+      if (inBox(it.pts[0], r)) return true;
+      for (var i = 1; i < it.pts.length; i++) {
+        if (segIntersectsRect(it.pts[i - 1], it.pts[i], r)) return true;
+      }
+      return false;
+    }
+    return boxesIntersect(box(it), r);
+  }
+  function marqueeIds(r) {
+    var out = [];
+    for (var i = 0; i < doc.items.length; i++) {
+      var it = doc.items[i];
+      if (it.locked) continue;
+      if (!itemIntersectsRect(it, r)) continue;
+      var members = expandToGroup(it);
+      if (members.some(function (m) { return m.locked; })) continue;
+      for (var j = 0; j < members.length; j++) out.push(members[j].id);
+    }
+    return dedupeIds(out);
+  }
+
+  // What an arrow end may BIND to. Images and locked items (such as locked
+  // background frames) are excluded, and binding only triggers within a tight
+  // screen-space distance of a shape's side midpoint or outline so endpoints
+  // never teleport across the canvas onto a distant edge.
+  var ARROW_SNAP_PORT_PX = 10;
+  var ARROW_SNAP_EDGE_PX = 8;
+  function isBindableShape(it, exceptA, exceptB) {
+    if (!it || it.locked) return false;
+    if (it.id === exceptA || it.id === exceptB) return false;
+    return it.kind !== "arrow" && it.kind !== "ink" && it.kind !== "text" && it.kind !== "image";
+  }
+  function distToOutline(p, it) {
+    var b = box(it);
+    if (it.kind === "diamond") {
+      var n = { x: b.x + b.w / 2, y: b.y }, e = { x: b.x + b.w, y: b.y + b.h / 2 };
+      var s = { x: b.x + b.w / 2, y: b.y + b.h }, w = { x: b.x, y: b.y + b.h / 2 };
+      return Math.min(distToSeg(p, n, e), distToSeg(p, e, s), distToSeg(p, s, w), distToSeg(p, w, n));
+    }
+    if (it.kind === "ellipse") {
+      var c = centre(b);
+      if (p.x === c.x && p.y === c.y) return Math.min(b.w, b.h) / 2;
+      var ep = edgePoint(it, p);
+      return Math.hypot(p.x - ep.x, p.y - ep.y);
+    }
+    var tl = { x: b.x, y: b.y }, tr = { x: b.x + b.w, y: b.y };
+    var br = { x: b.x + b.w, y: b.y + b.h }, bl = { x: b.x, y: b.y + b.h };
+    return Math.min(distToSeg(p, tl, tr), distToSeg(p, tr, br), distToSeg(p, br, bl), distToSeg(p, bl, tl));
+  }
+  /** A connection port under the pointer, on the single selected or hovered unlocked shape. */
   function portAt(p) {
+    if (sel.length > 1) return null;
     var cur = selected();
     var list = [];
     if (cur) list = list.concat(ports(cur));
@@ -965,14 +1262,72 @@
     }
     return null;
   }
-  function pickShape(p, exceptId) {
+  function snapArrowStart(p, exceptId, bypass) {
+    if (bypass) return null;
+    var portTol = ARROW_SNAP_PORT_PX / view.scale;
+    var edgeTol = ARROW_SNAP_EDGE_PX / view.scale;
+    var best = null;
+    var sides = ["n", "e", "s", "w"];
     for (var i = doc.items.length - 1; i >= 0; i--) {
       var it = doc.items[i];
-      if (it.id === exceptId || it.kind === "arrow" || it.kind === "ink" ||
-          it.kind === "text" || it.kind === "image") continue;
-      if (inBox(p, box(it))) return it;
+      if (!isBindableShape(it, exceptId, null)) continue;
+      var b = box(it);
+      for (var s = 0; s < sides.length; s++) {
+        var sp = sidePoint(b, sides[s]);
+        var d = Math.hypot(p.x - sp.x, p.y - sp.y);
+        if (d <= portTol && (!best || best.priority > 0 || d < best.dist)) {
+          best = { item: it.id, side: sides[s], dist: d, priority: 0 };
+        }
+      }
+      var od = distToOutline(p, it);
+      if (od <= edgeTol && (!best || (best.priority > 0 && od < best.dist))) {
+        best = { item: it.id, side: null, dist: od, priority: 1 };
+      }
     }
-    return null;
+    return best;
+  }
+  function snapArrowEnd(p, arrow, endKey, bypass) {
+    var end = arrow[endKey];
+    end.x = p.x; end.y = p.y;
+    arrowSnapPt = null;
+    arrowSnapShape = null;
+    if (bypass) { delete end.item; delete end.side; return; }
+    var other = arrow[endKey === "a" ? "b" : "a"];
+    var otherPos = rawAnchor(other);
+    var portTol = ARROW_SNAP_PORT_PX / view.scale;
+    var edgeTol = ARROW_SNAP_EDGE_PX / view.scale;
+    var sides = ["n", "e", "s", "w"];
+    var best = null;
+    for (var i = doc.items.length - 1; i >= 0; i--) {
+      var it = doc.items[i];
+      if (!isBindableShape(it, arrow.id, other.item)) continue;
+      var b = box(it);
+      if (!arrowSnapShape && p.x >= b.x - portTol && p.x <= b.x + b.w + portTol &&
+          p.y >= b.y - portTol && p.y <= b.y + b.h + portTol) {
+        arrowSnapShape = it;
+      }
+      for (var s = 0; s < sides.length; s++) {
+        var sp = sidePoint(b, sides[s]);
+        var d = Math.hypot(p.x - sp.x, p.y - sp.y);
+        if (d <= portTol && (!best || best.priority > 0 || d < best.dist)) {
+          best = { it: it, item: it.id, side: sides[s], pt: sp, dist: d, priority: 0 };
+        }
+      }
+      var ep = edgePoint(it, otherPos);
+      var ed = Math.hypot(p.x - ep.x, p.y - ep.y);
+      if (ed <= edgeTol && (!best || (best.priority > 0 && ed < best.dist))) {
+        best = { it: it, item: it.id, side: null, pt: ep, dist: ed, priority: 1 };
+      }
+    }
+    if (best) {
+      end.item = best.item;
+      if (best.side) end.side = best.side; else delete end.side;
+      arrowSnapPt = best.pt;
+      arrowSnapShape = best.it;
+    } else {
+      delete end.item;
+      delete end.side;
+    }
   }
   // ------------------------------------------------------------------ items
   var SIZES = {
@@ -994,7 +1349,7 @@
     var it = shape(kind, p);
     it.id = doc.next++;
     doc.items.push(it);
-    sel = it.id; setTool("select"); commit();
+    sel = [it.id]; setTool("select"); commit();
     // Every shape that can hold text starts ready for it: dropping a box and
     // typing its label is one gesture, and the caret is where the words will
     // be. Escape leaves it blank.
@@ -1003,15 +1358,24 @@
   }
 
   // --------------------------------------------------------------- gestures
-  var drag = null, panKey = false, hover = null, lastPoint = null;
+  var drag = null, panKey = false, hover = null, lastPoint = null, suppressContextMenu = false;
+  cv.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+  window.addEventListener("contextmenu", function (e) {
+    if (suppressContextMenu) { e.preventDefault(); suppressContextMenu = false; }
+  });
   cv.addEventListener("pointerdown", function (e) {
-    if (e.button !== 0 && e.button !== 1) return;
+    if (e.button !== 0 && e.button !== 1 && e.button !== 2) return;
     lastPoint = toDoc(e);
     if (editing) closeEditor();
     closePicker(); closeMenu();
     cv.setPointerCapture(e.pointerId);
     var p = toDoc(e);
-    if (e.button === 1 || panKey) { drag = { kind: "pan", sx: e.clientX, sy: e.clientY, tx: view.tx, ty: view.ty }; return; }
+    if (e.button === 1 || e.button === 2 || panKey) {
+      if (e.button === 2) suppressContextMenu = true;
+      drag = { kind: "pan", sx: e.clientX, sy: e.clientY, tx: view.tx, ty: view.ty };
+      cv.style.cursor = "grabbing";
+      return;
+    }
     if (clipMode) { drag = { kind: "clip", ox: p.x, oy: p.y, x: p.x, y: p.y }; return; }
     if (cropping) {
       var ch = cropHandleAt(p);
@@ -1034,37 +1398,82 @@
       var ar = { id: doc.next++, kind: "arrow", a: { x: p.x, y: p.y }, b: { x: p.x, y: p.y },
         stroke: style.stroke, ink: style.stroke, strokeW: style.strokeW, text: "",
         font: style.font, size: 14, headA: style.headA === true, headB: style.headB !== false };
-      var from = pickShape(p, ar.id);
-      if (from) ar.a.item = from.id;
-      doc.items.push(ar); sel = ar.id; drag = { kind: "arrow-end", it: ar, end: "b" }; draw(); return;
+      var from = snapArrowStart(p, ar.id, e.altKey);
+      if (from) { ar.a.item = from.item; if (from.side) ar.a.side = from.side; }
+      doc.items.push(ar); sel = [ar.id]; drag = { kind: "arrow-end", it: ar, end: "b", isNew: true }; draw(); return;
     }
     if (tool !== "select") { place(tool, p); return; }
 
+    var toggleMod = e.metaKey || e.ctrlKey || e.shiftKey;
     // A port under the pointer starts a connection, from the selected shape
     // or from the one being hovered — checked before the resize handles,
     // which sit closer to the shape than the floating connection ports.
-    var port = portAt(p);
+    var port = !toggleMod ? portAt(p) : null;
     if (tool === "select" && port) {
       var link = { id: doc.next++, kind: "arrow",
         a: { x: port.x, y: port.y, item: port.id, side: port.side },
         b: { x: p.x, y: p.y },
         stroke: style.stroke, ink: style.stroke, strokeW: style.strokeW, text: "",
         font: style.font, size: 14, headA: style.headA === true, headB: style.headB !== false };
-      doc.items.push(link); sel = link.id;
-      drag = { kind: "arrow-end", it: link, end: "b" };
+      doc.items.push(link); sel = [link.id];
+      drag = { kind: "arrow-end", it: link, end: "b", isNew: true };
       draw(); drawInspector(); return;
     }
-    var cur = selected(), h = resizeAt(cur, p);
+    var curItems = selectedItems();
+    var h = !toggleMod ? resizeAtSelection(curItems, p) : null;
     if (h) {
-      drag = h.end ? { kind: "arrow-end", it: cur, end: h.end }
-        : { kind: "resize", it: cur, h: h, b: box(cur), ox: p.x, oy: p.y };
+      if (h.end) {
+        drag = { kind: "arrow-end", it: curItems[0], end: h.end };
+      } else if (curItems.length === 1) {
+        drag = { kind: "resize", it: curItems[0], h: h, b: box(curItems[0]), ox: p.x, oy: p.y };
+      } else {
+        drag = { kind: "resize-multi", items: curItems, snaps: snapshotGeom(curItems),
+          exclude: idMapOf(curItems), h: h, b: selectionBox(curItems), ox: p.x, oy: p.y };
+      }
       return;
     }
     var hit = pick(p);
-    sel = hit ? hit.id : null;
-    drag = hit && hit.locked ? null : hit
-      ? { kind: "move", it: hit, ox: p.x, oy: p.y, b: box(hit), pts: hit.pts ? JSON.stringify(hit.pts) : null }
-      : { kind: "pan", sx: e.clientX, sy: e.clientY, tx: view.tx, ty: view.ty };
+    if (toggleMod) {
+      if (hit && hit.locked) {
+        // Modifier-clicking a locked item toggles it; dragging off a locked
+        // background starts an additive marquee without selecting the locked item.
+        drag = { kind: "locked-press", ox: p.x, oy: p.y, x: p.x, y: p.y, sx: e.clientX, sy: e.clientY,
+          additive: true, baseSel: sel.slice(), clicked: hit };
+        return;
+      }
+      if (hit) {
+        var grp = expandToGroup(hit);
+        var allIn = grp.every(function (x) { return isSelected(x.id); });
+        if (allIn) {
+          var removeMap = idMapOf(grp);
+          sel = sel.filter(function (id) { return !removeMap[id]; });
+        } else {
+          sel = dedupeIds(sel.concat(grp.map(function (x) { return x.id; })));
+        }
+        draw(); drawInspector(); return;
+      }
+      drag = { kind: "marquee", ox: p.x, oy: p.y, x: p.x, y: p.y, additive: true, baseSel: sel.slice() };
+      draw(); drawInspector(); return;
+    }
+    if (!hit) {
+      sel = [];
+      drag = { kind: "marquee", ox: p.x, oy: p.y, x: p.x, y: p.y, additive: false, baseSel: [] };
+      draw(); drawInspector(); return;
+    }
+    if (hit.locked) {
+      // Clicking a locked item selects it so it can be unlocked; dragging off
+      // a locked item (such as a locked background square) starts a marquee box.
+      sel = expandToGroup(hit).map(function (x) { return x.id; });
+      drag = { kind: "locked-press", ox: p.x, oy: p.y, x: p.x, y: p.y, sx: e.clientX, sy: e.clientY,
+        additive: false, baseSel: [], clicked: hit };
+      draw(); drawInspector(); return;
+    }
+    var alreadyMulti = sel.length > 1 && isSelected(hit.id);
+    if (!alreadyMulti) sel = expandToGroup(hit).map(function (x) { return x.id; });
+    var moveItems = selectedItems().filter(function (x) { return !x.locked; });
+    drag = { kind: "move", items: moveItems, snaps: snapshotGeom(moveItems), exclude: idMapOf(moveItems),
+      b: selectionBox(moveItems), ox: p.x, oy: p.y, sx: e.clientX, sy: e.clientY,
+      moved: false, clicked: hit, wasAlreadyMulti: alreadyMulti };
     draw(); drawInspector();
   });
 
@@ -1077,13 +1486,14 @@
         cv.style.cursor = ch ? ch.cur : (inBox(lastPoint, cropRect()) ? "move" : "default");
         return;
       }
+      if (panKey) { cv.style.cursor = "grab"; return; }
       // Only to decide whose ports are on screen; redrawn on change only.
       if (tool !== "select") return;
-      var h = resizeAt(selected(), lastPoint);
+      var h = resizeAtSelection(selectedItems(), lastPoint);
       cv.style.cursor = portAt(lastPoint) ? "crosshair" : h
         ? (h.end ? "crosshair" : !h.cx ? "ns-resize" : !h.cy ? "ew-resize" : h.cx === h.cy ? "nwse-resize" : "nesw-resize") : "";
       var over = pick(lastPoint);
-      var id = over ? over.id : null;
+      var id = (over && !over.locked) ? over.id : null;
       if (id !== hover) { hover = id; schedule(); }
       return;
     }
@@ -1093,6 +1503,20 @@
     if (drag.kind === "pan") {
       view.tx = drag.tx + (e.clientX - drag.sx); view.ty = drag.ty + (e.clientY - drag.sy);
       schedule(); positionInspector(); return;
+    }
+    if (drag.kind === "locked-press") {
+      if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 4) return;
+      drag = { kind: "marquee", ox: drag.ox, oy: drag.oy, x: p.x, y: p.y,
+        additive: !!drag.additive, baseSel: drag.baseSel || [] };
+      var lhits = marqueeIds(norm(drag.ox, drag.oy, drag.x, drag.y));
+      sel = drag.additive ? dedupeIds(drag.baseSel.concat(lhits)) : lhits;
+      schedule(); drawInspector(); return;
+    }
+    if (drag.kind === "marquee") {
+      drag.x = p.x; drag.y = p.y;
+      var hits = marqueeIds(norm(drag.ox, drag.oy, drag.x, drag.y));
+      sel = drag.additive ? dedupeIds(drag.baseSel.concat(hits)) : hits;
+      schedule(); return;
     }
     if (drag.kind === "crop-resize") {
       var cf = cropping.full, hh = drag.h, cb = drag.b;
@@ -1118,37 +1542,29 @@
     }
     if (drag.kind === "ink") { drag.it.pts.push(p); schedule(); return; }
     if (drag.kind === "arrow-end") {
-      var end = drag.it[drag.end];
-      end.x = p.x; end.y = p.y;
-      var other = drag.it[drag.end === "a" ? "b" : "a"];
-      // A port wins over the shape's body: dropping on one pins the line to
-      // that side instead of letting it pick its own exit.
-      var onPort = portAt(p);
-      if (onPort && onPort.id !== other.item && onPort.id !== drag.it.id) {
-        end.item = onPort.id; end.side = onPort.side;
-      } else {
-        var over = pickShape(p, drag.it.id);
-        delete end.side;
-        if (over && over.id !== other.item) end.item = over.id; else delete end.item;
-      }
+      snapArrowEnd(p, drag.it, drag.end, e.altKey);
       schedule(); return;
     }
     if (drag.kind === "move") {
-      var dx = p.x - drag.ox, dy = p.y - drag.oy, it = drag.it;
-      if (it.kind === "ink") {
-        var base = JSON.parse(drag.pts);
-        for (var i = 0; i < base.length; i++) it.pts[i] = { x: base[i].x + dx, y: base[i].y + dy };
-      } else if (it.kind === "arrow") {
-        if (!drag.a0) { drag.a0 = { x: it.a.x, y: it.a.y }; drag.b0 = { x: it.b.x, y: it.b.y }; }
-        if (!it.a.item) { it.a.x = drag.a0.x + dx; it.a.y = drag.a0.y + dy; }
-        if (!it.b.item) { it.b.x = drag.b0.x + dx; it.b.y = drag.b0.y + dy; }
-      } else {
-        var x = drag.b.x + dx, y = drag.b.y + dy;
-        if (!e.altKey) {
-          x += snapAxis([x, x + drag.b.w / 2, x + drag.b.w], "x", it);
-          y += snapAxis([y, y + drag.b.h / 2, y + drag.b.h], "y", it);
+      if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 2) return;
+      drag.moved = true;
+      var dx = p.x - drag.ox, dy = p.y - drag.oy;
+      var canSnap = !e.altKey && drag.b && drag.items.some(function (x) { return x.kind !== "arrow" && x.kind !== "ink"; });
+      if (canSnap) {
+        var bx = drag.b.x + dx, by = drag.b.y + dy;
+        dx += snapAxis([bx, bx + drag.b.w / 2, bx + drag.b.w], "x", drag.exclude);
+        dy += snapAxis([by, by + drag.b.h / 2, by + drag.b.h], "y", drag.exclude);
+      }
+      for (var i = 0; i < drag.items.length; i++) {
+        var it = drag.items[i], s = drag.snaps[i];
+        if (it.kind === "ink") {
+          it.pts = s.pts.map(function (q) { return { x: q.x + dx, y: q.y + dy }; });
+        } else if (it.kind === "arrow") {
+          if (!it.a.item) { it.a.x = s.a.x + dx; it.a.y = s.a.y + dy; }
+          if (!it.b.item) { it.b.x = s.b.x + dx; it.b.y = s.b.y + dy; }
+        } else {
+          it.x = Math.round(s.x + dx); it.y = Math.round(s.y + dy);
         }
-        it.x = Math.round(x); it.y = Math.round(y);
       }
       schedule(); positionInspector(); return;
     }
@@ -1156,36 +1572,72 @@
       resizeBox(drag, p, e.altKey);
       schedule(); positionInspector(); return;
     }
+    if (drag.kind === "resize-multi") {
+      resizeMultiBox(drag, p, e.altKey);
+      schedule(); positionInspector(); return;
+    }
   });
 
   cv.addEventListener("pointerup", function () {
     if (!drag) return;
-    var was = drag; drag = null; snapGuides = []; cv.style.cursor = "";
-    if (was.kind === "pan") return;
+    var was = drag; drag = null; snapGuides = []; arrowSnapPt = null; arrowSnapShape = null;
+    cv.style.cursor = panKey ? "grab" : "";
+    if (suppressContextMenu) setTimeout(function () { suppressContextMenu = false; }, 0);
+    if (was.kind === "locked-press") {
+      if (was.additive && was.clicked) {
+        var lgrp = expandToGroup(was.clicked);
+        var lAllIn = lgrp.every(function (x) { return isSelected(x.id); });
+        if (lAllIn) {
+          var lRem = idMapOf(lgrp);
+          sel = sel.filter(function (id) { return !lRem[id]; });
+        } else {
+          sel = dedupeIds(sel.concat(lgrp.map(function (x) { return x.id; })));
+        }
+      }
+      draw(); drawInspector(); return;
+    }
+    if (was.kind === "pan") { draw(); drawInspector(); return; }
+    if (was.kind === "marquee") { draw(); drawInspector(); return; }
     if (was.kind === "clip") { finishClip(clipRect(was)); return; }
     // A crop drag does not commit: the whole session is one undo step, so
     // Escape can still put the picture back after a dozen of them.
     if (was.kind === "crop-resize" || was.kind === "crop-pan") { save(); draw(); return; }
     if (was.kind === "ink" && was.it.pts.length < 2) { doc.items.pop(); draw(); return; }
-    if (snapshot() !== before) commit(); else draw();
+    if (was.kind === "move" && !was.moved && was.wasAlreadyMulti) {
+      sel = expandToGroup(was.clicked).map(function (x) { return x.id; });
+      draw(); drawInspector(); return;
+    }
+    if (was.kind === "arrow-end" && was.isNew) {
+      var pts = arrowPoints(was.it);
+      if (Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) < 4 / view.scale && !was.it.b.item) {
+        doc.items = doc.items.filter(function (i) { return i !== was.it; });
+        sel = []; draw(); drawInspector();
+        if (tool === "arrow") setTool("select");
+        return;
+      }
+    }
+    if (snapshot() !== before) commit(); else { draw(); drawInspector(); }
     if (was.kind === "arrow-end" && tool === "arrow") setTool("select");
   });
 
   cv.addEventListener("pointercancel", function () {
     if (!drag) return;
-    var was = drag; drag = null; snapGuides = []; cv.style.cursor = "";
+    var was = drag; drag = null; snapGuides = []; arrowSnapPt = null; arrowSnapShape = null;
+    cv.style.cursor = panKey ? "grab" : "";
+    if (suppressContextMenu) setTimeout(function () { suppressContextMenu = false; }, 0);
     if (was.kind === "clip") { setClipMode(false); return; }
-    if (was.kind !== "pan") restore(before); else draw();
+    if (was.kind === "pan" || was.kind === "marquee" || was.kind === "locked-press") { draw(); drawInspector(); return; }
+    restore(before);
   });
 
   cv.addEventListener("dblclick", function (e) {
     if (cropping || clipMode) return;
     var hit = pick(toDoc(e));
     if (!hit || hit.locked || hit.kind === "ink") return;
-    sel = hit.id;
     // One gesture for every item: open the thing for editing. For a picture
     // that means its crop; for everything else, its text.
     if (hit.kind === "image") { openCrop(hit); return; }
+    sel = expandToGroup(hit).map(function (x) { return x.id; });
     openEditor(hit); drawInspector();
   });
 
@@ -1272,11 +1724,12 @@
   // the composer uses: on a Mac only Ctrl+V takes the host fallback, and
   // Cmd+V is left to the paste event alone.
   var IS_MAC = /Mac|iP/.test(navigator.platform);
+  var MOD_KEY = IS_MAC ? "Cmd" : "Ctrl";
   window.addEventListener("keydown", function (e) {
     if (editing || (e.target && e.target.tagName === "INPUT") || (e.target && e.target.tagName === "SELECT")) return;
     // Swallowed, or Space would also press whichever bar button the last
     // click focused — Send again, or "Cancel clip" mid-clip.
-    if (e.code === "Space") { e.preventDefault(); panKey = true; return; }
+    if (e.code === "Space") { e.preventDefault(); panKey = true; if (!drag) cv.style.cursor = "grab"; return; }
     if (clipMode) {
       if (e.key === "Escape") { e.preventDefault(); drag = null; setClipMode(false); }
       return;
@@ -1286,74 +1739,139 @@
       if (e.key === "Escape") { e.preventDefault(); closeCrop(true); return; }
       // Anything else that edits the document finishes the crop first, so the
       // shortcut acts on a settled drawing rather than a half-made one.
-      if (e.ctrlKey || e.metaKey || e.key === "Delete" || e.key === "Backspace") closeCrop(false);
+      if (e.ctrlKey || e.metaKey || e.key === "Delete" || e.key === "Backspace" ||
+          e.key === "PageUp" || e.key === "PageDown") closeCrop(false);
     }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
       e.preventDefault(); if (e.shiftKey) redo(); else undo(); return;
     }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a") {
+      e.preventDefault();
+      sel = doc.items.filter(function (i) { return !i.locked; }).map(function (i) { return i.id; });
+      draw(); drawInspector(); return;
+    }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "c") { e.preventDefault(); copySelected(); return; }
     if ((IS_MAC ? e.ctrlKey && !e.metaKey : e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "v") { onPasteKey(); return; }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "d") { e.preventDefault(); duplicateSelected(); return; }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "g") {
+      e.preventDefault();
+      if (e.shiftKey) ungroupSelected(); else groupSelected();
+      return;
+    }
     if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "l") {
       e.preventDefault(); toggleLock(); return;
     }
+    if (e.key === "PageUp") {
+      if (!sel.length) return;
+      e.preventDefault();
+      if (e.ctrlKey || e.metaKey || e.shiftKey) reorder(1); else stepLayer(1);
+      return;
+    }
+    if (e.key === "PageDown") {
+      if (!sel.length) return;
+      e.preventDefault();
+      if (e.ctrlKey || e.metaKey || e.shiftKey) reorder(-1); else stepLayer(-1);
+      return;
+    }
     if (e.key === "Delete" || e.key === "Backspace") {
-      if (sel == null) return;
+      if (!sel.length) return;
       e.preventDefault(); removeSelected(); return;
     }
-    if (e.key === "Escape") { sel = null; closePicker(); closeMenu(); draw(); drawInspector(); return; }
+    if (e.key === "Escape") { sel = []; closePicker(); closeMenu(); draw(); drawInspector(); return; }
     var hit = { v: "select", r: "rect", o: "ellipse", d: "diamond", n: "note", t: "text", a: "arrow", p: "pen" }[e.key.toLowerCase()];
     if (hit && !e.ctrlKey && !e.metaKey) setTool(hit);
   });
   window.addEventListener("keyup", function (e) {
     if (e.code !== "Space") return;
     panKey = false;
+    if (!drag) cv.style.cursor = "";
     if (!editing && !(e.target && /INPUT|SELECT/.test(e.target.tagName))) e.preventDefault();
   });
 
   function removeSelected() {
-    if (!selected() || selected().locked) return;
-    var gone = sel;
-    doc.items = doc.items.filter(function (i) { return i.id !== gone; });
+    var items = selectedItems().filter(function (i) { return !i.locked; });
+    if (!items.length) return;
+    var gone = idMapOf(items);
+    doc.items = doc.items.filter(function (i) { return !gone[i.id]; });
     doc.items.forEach(function (i) {
       if (i.kind !== "arrow") return;
       ["a", "b"].forEach(function (k) {
-        if (i[k].item === gone) { delete i[k].item; delete i[k].side; }
+        if (i[k].item && gone[i[k].item]) { delete i[k].item; delete i[k].side; }
       });
     });
-    sel = null; commit();
+    cleanupGroups();
+    sel = sel.filter(function (id) { return !gone[id] && byId(id); });
+    commit();
   }
-  /** A standalone copy: a bound arrow end becomes the point it currently
-   *  resolves to, so the copy does not snap back onto the original's shapes
-   *  (and survives them being deleted). */
-  function detached(src) {
-    var c = JSON.parse(JSON.stringify(src));
-    if (c.kind === "arrow") {
-      var p = arrowPoints(src);
-      c.a = { x: p[0].x, y: p[0].y };
-      c.b = { x: p[1].x, y: p[1].y };
+  /** A standalone copy of a selection: arrow ends pointing OUTSIDE the set
+   *  become the points they currently resolve to, while arrows between two
+   *  copied items keep their internal link so a copied group stays wired. */
+  function detachSet(items) {
+    var ids = idMapOf(items);
+    var groupCounts = {};
+    items.forEach(function (it) {
+      if (!it.groups) return;
+      it.groups.forEach(function (g) { groupCounts[g] = (groupCounts[g] || 0) + 1; });
+    });
+    return items.map(function (src) {
+      var c = JSON.parse(JSON.stringify(src));
+      if (c.kind === "arrow") {
+        var p = arrowPoints(src);
+        if (!c.a.item || !ids[c.a.item]) c.a = { x: p[0].x, y: p[0].y };
+        else { c.a.x = p[0].x; c.a.y = p[0].y; }
+        if (!c.b.item || !ids[c.b.item]) c.b = { x: p[1].x, y: p[1].y };
+        else { c.b.x = p[1].x; c.b.y = p[1].y; }
+      }
+      if (c.groups) {
+        c.groups = c.groups.filter(function (g) { return groupCounts[g] >= 2; });
+        if (!c.groups.length) delete c.groups;
+      }
+      return c;
+    });
+  }
+  function clipBounds(items) {
+    if (!items || !items.length) return null;
+    var x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
+    for (var i = 0; i < items.length; i++) {
+      var it = items[i];
+      var q = it.kind === "arrow" ? norm(it.a.x, it.a.y, it.b.x, it.b.y) : box(it);
+      x1 = Math.min(x1, q.x); y1 = Math.min(y1, q.y);
+      x2 = Math.max(x2, q.x + q.w); y2 = Math.max(y2, q.y + q.h);
     }
-    return c;
+    return { x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
   }
-  function cloneItem(src, dx, dy) {
-    var c = JSON.parse(JSON.stringify(src));
-    c.id = doc.next++;
-    c.locked = false;
-    if (c.kind === "ink") c.pts = c.pts.map(function (q) { return { x: q.x + dx, y: q.y + dy }; });
-    else if (c.kind === "arrow") {
-      c.a = { x: c.a.x + dx, y: c.a.y + dy };
-      c.b = { x: c.b.x + dx, y: c.b.y + dy };
-    } else { c.x += dx; c.y += dy; }
-    return c;
+  function cloneSet(srcItems, dx, dy) {
+    var idMap = {}, groupMap = {};
+    srcItems.forEach(function (src) {
+      idMap[src.id] = doc.next++;
+      if (src.groups) {
+        src.groups.forEach(function (g) { if (!groupMap[g]) groupMap[g] = doc.next++; });
+      }
+    });
+    return srcItems.map(function (src) {
+      var c = JSON.parse(JSON.stringify(src));
+      c.id = idMap[src.id];
+      c.locked = false;
+      if (c.groups) c.groups = c.groups.map(function (g) { return groupMap[g]; });
+      if (c.kind === "ink") c.pts = c.pts.map(function (q) { return { x: q.x + dx, y: q.y + dy }; });
+      else if (c.kind === "arrow") {
+        if (c.a.item && idMap[c.a.item]) { c.a.item = idMap[c.a.item]; c.a.x += dx; c.a.y += dy; }
+        else c.a = { x: c.a.x + dx, y: c.a.y + dy };
+        if (c.b.item && idMap[c.b.item]) { c.b.item = idMap[c.b.item]; c.b.x += dx; c.b.y += dy; }
+        else c.b = { x: c.b.x + dx, y: c.b.y + dy };
+      } else { c.x += dx; c.y += dy; }
+      return c;
+    });
   }
   // Offset, so the copy is visibly a copy rather than sitting exactly on top
   // of the original and looking like nothing happened.
   function duplicateSelected() {
     if (cropping) closeCrop(false);
-    var it = selected();
-    if (!it) return;
-    doc.items.push(cloneItem(detached(it), 24, 24));
-    sel = doc.items[doc.items.length - 1].id;
+    var items = selectedItems();
+    if (!items.length) return;
+    var copies = cloneSet(detachSet(items), 24, 24);
+    copies.forEach(function (c) { doc.items.push(c); });
+    sel = copies.map(function (c) { return c.id; });
     commit();
   }
 
@@ -1362,40 +1880,132 @@
   // real one, and a shape is not text.
   var clip = null;
   function copySelected() {
-    var it = selected();
-    if (!it) return;
-    clip = detached(it);
-    chip("copied");
+    var items = selectedItems();
+    if (!items.length) return;
+    clip = detachSet(items);
+    chip(clip.length > 1 ? "copied " + clip.length + " items" : "copied");
   }
   /** Pastes at the pointer when it is over the canvas, which is where Miro
    *  puts it and where you are looking. Returns false when there is nothing
    *  to paste, so Ctrl+V can fall through to the image path. */
   function pasteClip() {
-    if (!clip) return false;
-    var b = box(clip);
+    if (!clip || !clip.length) return false;
+    var b = clipBounds(clip);
     var to = lastPoint || { x: b.x + b.w / 2 + 24, y: b.y + b.h / 2 + 24 };
-    var copy = cloneItem(clip, to.x - (b.x + b.w / 2), to.y - (b.y + b.h / 2));
-    doc.items.push(copy);
-    sel = copy.id;
+    var copies = cloneSet(clip, to.x - (b.x + b.w / 2), to.y - (b.y + b.h / 2));
+    copies.forEach(function (c) { doc.items.push(c); });
+    sel = copies.map(function (c) { return c.id; });
     commit();
     return true;
   }
+
+  function groupSelected() {
+    var items = selectedItems();
+    if (items.length < 2) return;
+    if (items.some(function (i) { return i.locked; })) { chip("unlock items before grouping"); return; }
+    if (isSingleGroup(items)) return;
+    var gid = doc.next++;
+    var selMap = idMapOf(items);
+    // Keep grouped items contiguous in z-order at the topmost selected item's
+    // layer so PageUp/PageDown moves the whole group as a single layer.
+    var topIdx = -1;
+    for (var i = 0; i < doc.items.length; i++) if (selMap[doc.items[i].id]) topIdx = i;
+    var beforeTop = 0;
+    for (var j = 0; j <= topIdx; j++) if (!selMap[doc.items[j].id]) beforeTop++;
+    var rest = doc.items.filter(function (x) { return !selMap[x.id]; });
+    items.forEach(function (it) { it.groups = (it.groups || []).concat([gid]); });
+    doc.items = rest.slice(0, beforeTop).concat(items, rest.slice(beforeTop));
+    sel = items.map(function (x) { return x.id; });
+    commit();
+  }
+  function ungroupSelected() {
+    var items = selectedItems();
+    if (!items.length) return;
+    if (items.some(function (i) { return i.locked; })) { chip("unlock group before ungrouping"); return; }
+    var gids = {};
+    var any = false;
+    items.forEach(function (it) {
+      var g = topGroup(it);
+      if (g != null) { gids[g] = true; any = true; }
+    });
+    if (!any) return;
+    doc.items.forEach(function (it) {
+      var g = topGroup(it);
+      if (g != null && gids[g]) {
+        it.groups.pop();
+        if (!it.groups.length) delete it.groups;
+      }
+    });
+    cleanupGroups();
+    commit();
+  }
+
+  /** Partition items into z-order units so moving a selection one layer up or
+   *  down jumps cleanly over an adjacent group without splitting it. */
+  function stepLayer(dir) {
+    var items = selectedItems().filter(function (i) { return !i.locked; });
+    if (!items.length) return;
+    var selMap = idMapOf(items);
+    // Group contiguous items into blocks: each contiguous run of selected items
+    // moves as one unit, and each contiguous run of unselected items sharing
+    // the same outermost group stays together as one unit.
+    var blocks = [];
+    for (var i = 0; i < doc.items.length; i++) {
+      var it = doc.items[i], isSel = !!selMap[it.id], g = isSel ? null : topGroup(it);
+      var prev = blocks.length ? blocks[blocks.length - 1] : null;
+      if (prev && prev.sel === isSel && (isSel || (g != null && prev.g === g))) {
+        prev.items.push(it);
+      } else {
+        blocks.push({ sel: isSel, g: g, items: [it] });
+      }
+    }
+    var changed = false;
+    if (dir > 0) {
+      for (var u = blocks.length - 2; u >= 0; u--) {
+        if (blocks[u].sel && !blocks[u + 1].sel) {
+          var tmp = blocks[u]; blocks[u] = blocks[u + 1]; blocks[u + 1] = tmp;
+          changed = true;
+        }
+      }
+    } else {
+      for (var d = 1; d < blocks.length; d++) {
+        if (blocks[d].sel && !blocks[d - 1].sel) {
+          var tmp2 = blocks[d]; blocks[d] = blocks[d - 1]; blocks[d - 1] = tmp2;
+          changed = true;
+        }
+      }
+    }
+    if (!changed) return;
+    var next = [];
+    blocks.forEach(function (b) { next = next.concat(b.items); });
+    doc.items = next;
+    commit();
+  }
   function reorder(dir) {
-    var it = selected();
-    if (!it || it.locked) return;
-    doc.items = doc.items.filter(function (i) { return i !== it; });
-    if (dir > 0) doc.items.push(it); else doc.items.unshift(it);
+    var items = selectedItems().filter(function (i) { return !i.locked; });
+    if (!items.length) return;
+    var selMap = idMapOf(items);
+    var rest = doc.items.filter(function (i) { return !selMap[i.id]; });
+    var next = dir > 0 ? rest.concat(items) : items.concat(rest);
+    var same = next.length === doc.items.length;
+    for (var i = 0; same && i < next.length; i++) if (next[i] !== doc.items[i]) same = false;
+    if (same) return;
+    doc.items = next;
     commit();
   }
 
   function toggleLock() {
-    var it = selected();
-    if (!it) return;
-    if (!it.locked && it.kind === "arrow") {
-      var pts = arrowPoints(it);
-      it.a = { x: pts[0].x, y: pts[0].y }; it.b = { x: pts[1].x, y: pts[1].y };
-    }
-    it.locked = !it.locked;
+    var items = selectedItems();
+    if (!items.length) return;
+    var allLocked = items.every(function (i) { return !!i.locked; });
+    var nextLocked = !allLocked;
+    items.forEach(function (it) {
+      if (nextLocked && !it.locked && it.kind === "arrow") {
+        var pts = arrowPoints(it);
+        it.a = { x: pts[0].x, y: pts[0].y }; it.b = { x: pts[1].x, y: pts[1].y };
+      }
+      it.locked = nextLocked;
+    });
     closePicker(); closeMenu(); commit();
   }
 
@@ -1451,7 +2061,8 @@
       // for the same reason — it is keyed by name and costs nothing.
       if (cropping) closeCrop(false);
       doc = { items: doc.items.filter(function (it) { return it.locked; }), next: doc.next };
-      sel = null;
+      cleanupGroups();
+      sel = [];
       commit();
     };
     // Say what came of it: a picker that never showed and a cancel look
@@ -1545,43 +2156,69 @@
       '<optgroup label="Installed">' + opts("faces") + "</optgroup></select>";
   }
 
+  function firstMatching(items, pred) {
+    for (var i = 0; i < items.length; i++) if (pred(items[i])) return items[i];
+    return null;
+  }
   function drawInspector() {
     var el = document.getElementById("inspector");
     if (cropping) { drawCropBar(el); return; }
-    var it = selected();
+    var items = selectedItems();
     // Contextual, or nothing: a bar with no selection has no subject, and a
     // row of controls that edits something invisible is a puzzle. Styles you
     // apply to a selection carry to the next shape you draw instead.
-    if (!it) { el.style.display = "none"; closePicker(); closeMenu(); return; }
-    var fields = fieldsFor(it);
+    if (!items.length) { el.style.display = "none"; closePicker(); closeMenu(); return; }
+    var unlocked = items.filter(function (x) { return !x.locked; });
+    var allLocked = unlocked.length === 0;
+    var single = items.length === 1 ? items[0] : null;
     var html = "";
-    // The line's colour and its thickness are ONE cluster; so are the text
-    // colour, its face and its size.
-    if (fields.indexOf("stroke") >= 0) {
-      html += '<span class="grp">' + swatchBtn("stroke", it) +
-        (hasWidth(it) ? numField("strokeW", it.strokeW == null ? 2 : it.strokeW, 0, 64, "Thickness") : "") + "</span>";
+    if (!allLocked) {
+      var strokeIt = firstMatching(unlocked, function (x) { return fieldsFor(x).indexOf("stroke") >= 0; });
+      var widthIt = firstMatching(unlocked, hasWidth);
+      var fillIt = firstMatching(unlocked, function (x) { return fieldsFor(x).indexOf("fill") >= 0; });
+      var inkIt = firstMatching(unlocked, function (x) { return fieldsFor(x).indexOf("ink") >= 0; });
+      var typeIt = firstMatching(unlocked, hasType);
+      var allArrows = unlocked.every(function (x) { return x.kind === "arrow"; });
+      // The line's colour and its thickness are ONE cluster; so are the text
+      // colour, its face and its size.
+      if (strokeIt) {
+        html += '<span class="grp">' + swatchBtn("stroke", strokeIt) +
+          (widthIt ? numField("strokeW", widthIt.strokeW == null ? 2 : widthIt.strokeW, 0, 64, "Thickness") : "") + "</span>";
+      }
+      if (fillIt) html += '<span class="grp">' + swatchBtn("fill", fillIt) + "</span>";
+      if (allArrows) {
+        var ar = unlocked[0];
+        html += ibtn("headA", "Arrowhead at the start", 'id="headA" aria-pressed="' + (ar.headA === true) + '"') +
+          ibtn("headB", "Arrowhead at the end", 'id="headB" aria-pressed="' + (ar.headB !== false) + '"');
+      }
+      if (inkIt || typeIt) {
+        html += '<span class="grp">' +
+          (inkIt ? swatchBtn("ink", inkIt) : "") +
+          (typeIt
+            ? fontSelect(typeIt) + numField("size", typeIt.size || 16, 8, 200, "Text size") +
+              ibtn("caret", "Text size", 'id="sizeMenu"')
+            : "") + "</span>";
+      }
+      if (single && single.kind === "image") html += ibtn("crop", "Crop  ·  double-click", 'id="crop"');
+      var canGrp = items.length >= 2 && unlocked.length === items.length && !isSingleGroup(items);
+      var canUngrp = unlocked.length === items.length && hasAnyGroup(items);
+      if (canGrp || canUngrp) {
+        if (html) html += '<span class="rule"></span>';
+        if (canGrp) html += ibtn("group", "Group  ·  " + MOD_KEY + "+G", 'id="group"');
+        if (canUngrp) html += ibtn("ungroup", "Ungroup  ·  " + MOD_KEY + "+Shift+G", 'id="ungroup"');
+      }
+      if (html) html += '<span class="rule"></span>';
+      html +=
+        ibtn("duplicate", "Duplicate  ·  " + MOD_KEY + "+D", 'id="dup"') +
+        ibtn("front", "Bring to front  ·  Shift+PgUp", 'id="front"') +
+        ibtn("back", "Send to back  ·  Shift+PgDn", 'id="back"') +
+        ibtn("trash", "Delete  ·  Del", 'id="del"');
+    } else {
+      html = ibtn("duplicate", "Duplicate  ·  " + MOD_KEY + "+D", 'id="dup"');
     }
-    if (fields.indexOf("fill") >= 0) html += '<span class="grp">' + swatchBtn("fill", it) + "</span>";
-    if (it.kind === "arrow") {
-      html += ibtn("headA", "Arrowhead at the start", 'id="headA" aria-pressed="' + (it.headA === true) + '"') +
-        ibtn("headB", "Arrowhead at the end", 'id="headB" aria-pressed="' + (it.headB !== false) + '"');
-    }
-    if (fields.indexOf("ink") >= 0 || hasType(it)) {
-      html += '<span class="grp">' +
-        (fields.indexOf("ink") >= 0 ? swatchBtn("ink", it) : "") +
-        (hasType(it)
-          ? fontSelect(it) + numField("size", it.size || 16, 8, 200, "Text size") +
-            ibtn("caret", "Text size", 'id="sizeMenu"')
-          : "") + "</span>";
-    }
-    if (it.kind === "image") html += ibtn("crop", "Crop  ·  double-click", 'id="crop"');
-    html += '<span class="rule"></span>' +
-      ibtn("duplicate", "Duplicate  ·  Ctrl+D", 'id="dup"') +
-      ibtn("front", "Bring to front", 'id="front"') +
-      ibtn("back", "Send to back", 'id="back"') +
-      ibtn("trash", "Delete  ·  Del", 'id="del"');
-    if (it.locked) html = ibtn("duplicate", "Duplicate  ·  Ctrl+D", 'id="dup"');
-    html += ibtn(it.locked ? "unlock" : "lock", it.locked ? "Unlock selection  ·  Ctrl+Shift+L" : "Lock selection  ·  Ctrl+Shift+L", 'id="lock" aria-pressed="' + !!it.locked + '"');
+    html += ibtn(allLocked ? "unlock" : "lock",
+      allLocked ? "Unlock selection  ·  " + MOD_KEY + "+Shift+L" : "Lock selection  ·  " + MOD_KEY + "+Shift+L",
+      'id="lock" aria-pressed="' + allLocked + '"');
     el.innerHTML = html;
     el.style.display = "flex";
     el.querySelector("#lock").onclick = toggleLock;
@@ -1599,14 +2236,22 @@
     if (sz) sz.onchange = function () { apply("size", Math.max(8, Math.min(200, Number(sz.value) || 0))); };
     var szm = el.querySelector("#sizeMenu");
     if (szm) szm.onclick = function () {
-      openMenu(szm, SIZE_STEPS, it.size || 16, function (v) { apply("size", v); });
+      var t = firstMatching(unlocked, hasType);
+      openMenu(szm, SIZE_STEPS, (t && t.size) || 16, function (v) { apply("size", v); });
     };
     ["headA", "headB"].forEach(function (k) {
       var b = el.querySelector("#" + k);
-      if (b) b.onclick = function () { apply(k, !(k === "headB" ? it.headB !== false : it.headA === true)); };
+      if (b) b.onclick = function () {
+        var ar0 = unlocked[0];
+        apply(k, !(k === "headB" ? ar0.headB !== false : ar0.headA === true));
+      };
     });
     var cr = el.querySelector("#crop");
-    if (cr) cr.onclick = function () { openCrop(it); };
+    if (cr && single) cr.onclick = function () { openCrop(single); };
+    var gr = el.querySelector("#group");
+    if (gr) gr.onclick = groupSelected;
+    var ug = el.querySelector("#ungroup");
+    if (ug) ug.onclick = ungroupSelected;
     var dp = el.querySelector("#dup");
     if (dp) dp.onclick = duplicateSelected;
     var fr = el.querySelector("#front");
@@ -1635,11 +2280,11 @@
   function positionInspector() {
     var el = document.getElementById("inspector");
     if (el.style.display === "none") return;
-    var it = selected();
-    if (!it) return;
+    var items = selectedItems();
+    if (!items.length) return;
     var r = stage.getBoundingClientRect();
     var w = el.offsetWidth || 320, h = el.offsetHeight || 36;
-    var b = box(it);
+    var b = selectionBox(items);
     var left = b.x * view.scale + view.tx + (b.w * view.scale - w) / 2;
     var top = b.y * view.scale + view.ty - h - 14;
     inspectorSide = "above";
@@ -1648,22 +2293,36 @@
     el.style.top = Math.max(8, Math.min(r.height - h - 8, top)) + "px";
   }
 
+  function supportsKey(it, key) {
+    if (key === "strokeW") return hasWidth(it);
+    if (key === "font" || key === "size") return hasType(it);
+    if (key === "headA" || key === "headB") return it.kind === "arrow";
+    return fieldsFor(it).indexOf(key) >= 0;
+  }
   // Applying a style to a selection also makes it the style of the NEXT
   // shape — which is the only way to set one now that the bar is contextual,
   // and is what every board tool does anyway.
   function apply(key, value) {
-    var it = selected();
-    if (!it || it.locked) return;
-    it[key] = value;
-    remember(it, key, value);
-    if (key === "size" || key === "font") refit(it);
+    var items = selectedItems().filter(function (x) { return !x.locked && supportsKey(x, key); });
+    if (!items.length) return;
+    var wroteShape = false;
+    items.forEach(function (it) {
+      it[key] = value;
+      if (remember(it, key, value, true)) wroteShape = true;
+      if (key === "size" || key === "font") refit(it);
+    });
+    if (wroteShape) slate.writeState("shapeStyle", shapeStyle);
     commit();
   }
   function applyColor(field, value) {
-    var it = selected();
-    if (!it || it.locked) return;
-    it[field] = value;
-    remember(it, field, value);
+    var items = selectedItems().filter(function (x) { return !x.locked && fieldsFor(x).indexOf(field) >= 0; });
+    if (!items.length) return;
+    var wroteShape = false;
+    items.forEach(function (it) {
+      it[field] = value;
+      if (remember(it, field, value, true)) wroteShape = true;
+    });
+    if (wroteShape) slate.writeState("shapeStyle", shapeStyle);
     commit();
   }
 
@@ -1706,7 +2365,8 @@
     var el = document.getElementById("picker");
     if (picking && picking.field === field) { closePicker(); return; }
     picking = { field: field };
-    var it = selected();
+    var unlocked = selectedItems().filter(function (x) { return !x.locked && fieldsFor(x).indexOf(field) >= 0; });
+    var it = unlocked[0] || null;
     var current = (it || style)[field] || "none";
     el.innerHTML =
       '<div id="swatches"></div>' +
@@ -1737,9 +2397,9 @@
     probe.fillStyle = resolveColor(current) || "#000000";
     probe.fillRect(0, 0, 1, 1);
     nativeColor.value = toHex(Array.prototype.slice.call(probe.getImageData(0, 0, 1, 1).data, 0, 3));
-    var target = it, session = picking;
+    var targetSel = sel.join(","), session = picking;
     function picked(value) {
-      if (picking !== session || selected() !== target || !target || target.locked) return;
+      if (picking !== session || sel.join(",") !== targetSel || !sel.length) return;
       hex.value = value; nativeColor.value = value;
       applyColor(field, value);
       wirePicker(el, field, value);
@@ -1876,7 +2536,7 @@
         w: w, h: h, natW: el.naturalWidth, natH: el.naturalHeight };
       if (name) images[name] = el;
       doc.items.push(it);
-      sel = it.id;
+      sel = [it.id];
       chip(el.naturalWidth + "×" + el.naturalHeight);
       commit();
       if (empty) fit();
@@ -1964,7 +2624,7 @@
     if (on) {
       if (cropping) closeCrop(false);
       closeEditor(); closePicker(); closeMenu();
-      sel = null; hover = null;
+      sel = []; hover = null;
     }
     var was = clipMode;
     clipMode = on;

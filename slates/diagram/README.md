@@ -19,9 +19,17 @@ Paste a screenshot, mark it up, send it to an agent.
 - **Status** shows in the drawing just above the bar.
 - **Drag a tool** out of the left rail to place it, or click the tool and click
   the canvas. Shapes open for typing straight away.
-- **Ports** — the four floating dots outside a shape's sides — pull out a connector that
-  stays attached as the shape moves. Arrowheads toggle per end, so the same
-  tool draws lines.
+- **Ports** — the four floating dots outside an unlocked shape's sides — pull out a
+  connector that stays attached as the shape moves. Dragging an arrow endpoint
+  snaps only within a tight distance of an unlocked shape's edge or side midpoint
+  (hold Alt to bypass). Arrowheads toggle per end, so the same tool draws lines.
+- **Multi-select and groups.** Drag a box on the canvas (or over a locked
+  background) to marquee-select unlocked items, or Cmd/Ctrl/Shift-click to add
+  and remove items. Press Cmd/Ctrl+G to group and Cmd/Ctrl+Shift+G to ungroup
+  (also available in the selection bar).
+- **Layers.** Press PageUp / PageDown to move the selection up or down one layer,
+  or Shift+PageUp / Shift+PageDown (and the toolbar buttons) to send to the front
+  or back.
 - **Resize** a selection from any edge, side handle, or corner. Image corners
   preserve the aspect ratio; side edges change one dimension.
 - **Snap** moving and resizing shapes to other shapes' edges and centers. Alignment guides show the target; hold Alt to bypass snapping.
@@ -38,8 +46,10 @@ Paste a screenshot, mark it up, send it to an agent.
   drawing too big for the host's 5 MB cap goes as JPEG, then scaled down, and
   the status says so; one past that asks you to clip a part of it.
 
-Wheel zooms, space or middle-drag pans, `V R O D N T A P` pick tools, Ctrl+Z
-undoes, Ctrl+D duplicates, Delete removes.
+Wheel zooms, right-drag, middle-drag, or space-drag pans, `V R O D N T A P` pick
+tools, Cmd/Ctrl+G groups, Cmd/Ctrl+Shift+G ungroups, PageUp/PageDown step layers,
+Cmd/Ctrl+A selects all unlocked items, Ctrl+Z undoes, Ctrl+D duplicates, Delete
+removes.
 
 Needs `clipboardImage` / `saveImage` / `readImage` (slate API 2). Colours picked from
 the swatch row are stored as palette tokens, so the drawing re-tints when the

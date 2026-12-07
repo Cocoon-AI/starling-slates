@@ -23,10 +23,6 @@
     stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; color: var(--text-secondary); }
   #docbtn .doc-chev { width: 12px; height: 12px; opacity: .7; }
   #docname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
-  #doc-inline-input { height: 26px; width: 170px; max-width: 100%; padding: 0 6px;
-    font: inherit; font-size: 12.5px; font-weight: 500;
-    background: var(--bg-input); color: var(--text-primary);
-    border: 1px solid var(--accent-default); border-radius: var(--radius-sm); outline: none; }
   @media (max-width: 460px) { #doc-quick-new { display: none; } }
 
   #docmenu { left: 58px; top: 50px; z-index: 5; display: none; flex-direction: column; gap: 6px;
@@ -122,7 +118,7 @@
      frame is sandboxed and opaque-origin, so a `title` would render as the
      OS tooltip. This is the frame's own. */
   .ib, .tbtn, .numwrap, #docbtn { position: relative; }
-  :is(.ib, .tbtn, .numwrap, #docbtn:not([aria-expanded="true"]))[data-tip]:hover::after { content: attr(data-tip); position: absolute;
+  :where(.ib, .tbtn, .numwrap, #docbtn:not([aria-expanded="true"]))[data-tip]:hover::after { content: attr(data-tip); position: absolute;
     left: 50%; top: calc(100% + 7px); transform: translateX(-50%);
     background: var(--bg-window); color: var(--text-primary);
     border: 1px solid var(--border-subtle); border-radius: var(--radius-sm);
@@ -781,7 +777,10 @@
     var entry = diagrams[id];
     if (!entry) return;
     var clean = String(nextName || "").trim();
-    if (!clean || clean === entry.name) return;
+    if (!clean || clean === entry.name) {
+      if (docMenuOpen) drawDocMenu();
+      return;
+    }
     entry.name = clean;
     entry.updatedAt = Date.now();
     flushSave();
@@ -800,6 +799,12 @@
     flushSave();
     var snap = JSON.parse(JSON.stringify(entry));
     var wasActive = id === activeDiagramId;
+    var savedView = wasActive
+      ? { scale: view.scale, tx: view.tx, ty: view.ty }
+      : (viewsById[id] ? { scale: viewsById[id].scale, tx: viewsById[id].tx, ty: viewsById[id].ty } : null);
+    var savedHist = wasActive
+      ? { undoStack: undoStack.slice(), redoStack: redoStack.slice() }
+      : (historyById[id] ? { undoStack: historyById[id].undoStack.slice(), redoStack: historyById[id].redoStack.slice() } : null);
     var replacedSoleId = null;
     delete diagrams[id];
     delete viewsById[id];
@@ -823,7 +828,7 @@
       writeDiagramsNow();
       drawDocBar();
     }
-    lastDeletedDiagram = { entry: snap, replacedSoleId: replacedSoleId };
+    lastDeletedDiagram = { entry: snap, replacedSoleId: replacedSoleId, view: savedView, hist: savedHist };
     if (docMenuOpen) drawDocMenu();
     chip('Deleted "' + snap.name + '"', { label: "Undo", duration: 8000, onClick: undoDeleteDiagram });
   }
@@ -837,13 +842,15 @@
       historyById[activeDiagramId] = { undoStack: undoStack.slice(), redoStack: redoStack.slice() };
     }
     diagrams[rec.entry.id] = rec.entry;
+    if (rec.view) viewsById[rec.entry.id] = rec.view;
+    if (rec.hist) historyById[rec.entry.id] = rec.hist;
     if (rec.replacedSoleId && diagrams[rec.replacedSoleId] && diagrams[rec.replacedSoleId].doc.items.length === 0) {
       delete diagrams[rec.replacedSoleId];
     }
     activeDiagramId = rec.entry.id;
     doc = diagrams[activeDiagramId].doc;
     writeDiagramsNow();
-    loadActiveDiagramState(false);
+    loadActiveDiagramState(!!rec.view);
     if (docMenuOpen) drawDocMenu();
     chip('Restored "' + rec.entry.name + '"');
   }
@@ -853,6 +860,7 @@
     docMenuOpen = false;
     docMenuMode = null;
     docRenamingId = null;
+    docSearch = "";
     var el = document.getElementById("docmenu");
     if (el) el.style.display = "none";
     var btn = document.getElementById("docbtn");
@@ -1050,12 +1058,6 @@
         info.appendChild(nm);
         info.appendChild(meta);
         row.onclick = function () { switchDiagram(entry.id); };
-        row.ondblclick = function (e) {
-          e.stopPropagation();
-          docMenuMode = null;
-          docRenamingId = entry.id;
-          drawDocMenu();
-        };
       }
       row.appendChild(info);
 
@@ -2773,15 +2775,25 @@
       syncInspectorVisibility();
       schedule();
     }
-    function up(ev) {
+    function cleanup() {
       window.removeEventListener("pointermove", mv);
       window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", cancel);
+    }
+    function up(ev) {
+      cleanup();
       var had = ghost; ghost = null;
       if (!moved || !had) { draw(); syncInspectorVisibility(); return; }
       place(kind, toDoc(ev));
     }
+    function cancel() {
+      cleanup();
+      ghost = null;
+      draw(); syncInspectorVisibility();
+    }
     window.addEventListener("pointermove", mv);
     window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", cancel);
   }
 
   // -------------------------------------------------------------- inspector
@@ -2810,21 +2822,22 @@
   }
   function swatchBtn(field, it) {
     var c = swatchStyle(it[field]);
+    var css = escHtml(c.css);
     var tip = fieldLabel(field, it);
     if (field === "fill") {
       return '<button class="ib" data-field="fill" data-tip="' + tip + '" aria-label="' + tip + '">' +
-        '<span class="sw-fill" data-none="' + c.none + '" style="background:' + c.css + '"></span></button>';
+        '<span class="sw-fill" data-none="' + c.none + '" style="background:' + css + '"></span></button>';
     }
     if (field === "stroke") {
       var noBorder = c.none || (hasWidth(it) && (it.strokeW === 0));
-      var ringStyle = noBorder ? "" : ' style="border-color:' + c.css + '"';
+      var ringStyle = noBorder ? "" : ' style="border-color:' + css + '"';
       return '<button class="ib" data-field="stroke" data-tip="' + tip + '" aria-label="' + tip + '">' +
         '<span class="sw-ring" data-none="' + noBorder + '"' + ringStyle + '></span></button>';
     }
     // Text color: crisp A glyph with a colour underline bar underneath.
     var bar = c.none
       ? '<rect x="3" y="14" width="12" height="2" rx="1" fill="none" stroke="var(--text-muted)" stroke-width="1" stroke-dasharray="2 1.5"/>'
-      : '<rect x="3" y="13.8" width="12" height="2.6" rx="1.1" fill="' + c.css + '" stroke="color-mix(in srgb, var(--text-primary) 28%, transparent)" stroke-width="0.7"/>';
+      : '<rect x="3" y="13.8" width="12" height="2.6" rx="1.1" fill="' + css + '" stroke="color-mix(in srgb, var(--text-primary) 28%, transparent)" stroke-width="0.7"/>';
     return '<button class="ib" data-field="ink" data-tip="' + tip + '" aria-label="' + tip + '">' +
       '<svg viewBox="0 0 18 18"><path d="M5.2 11.5 9 2.6l3.8 8.9M6.6 8.8h4.8"/>' + bar + "</svg></button>";
   }
@@ -3532,12 +3545,15 @@
     fit();
   }
 
+  function flushPendingSave() {
+    if (saveTimer !== null) flushSave();
+  }
   slate.on("visibility", function (v) {
     visible = v.visible;
-    if (!visible) flushSave();
+    if (!visible) flushPendingSave();
     else { draw(); positionInspector(); }
   });
-  window.addEventListener("pagehide", flushSave);
+  window.addEventListener("pagehide", flushPendingSave);
   slate.on("agent-connection", drawLink);
   // A palette switch re-declares the tokens; every token-referenced colour
   // has to be re-resolved, and the swatches redrawn with it.

@@ -14,6 +14,7 @@ merged.
 | [Context Inspector](slates/context-inspector) | What Claude Code, Codex and Muse load in each of your repos, to browse and edit |
 | [Docker](slates/docker) | Every Docker Compose project and container on this machine: start, stop, read logs |
 | [Workflowy](slates/workflowy) | Your Workflowy outline, editable with Workflowy's keys; hand a subtree to an agent |
+| [Video Markup](slates/video-markup) | Watch a video, leave notes at moments in it, send them to an agent |
 
 ## Use it in Starling
 

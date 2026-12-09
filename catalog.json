@@ -68,6 +68,12 @@
         "build": "build.mjs"
       }
     },
+    "video-markup": {
+      "category": "focus",
+      "tags": ["video", "annotation", "review"],
+      "author": { "github": "davekalina", "name": "David Kalina" },
+      "dev": { "files": ["cover.mjs"] }
+    },
     "workflowy": {
       "category": "focus",
       "tags": ["outline", "notes", "workflowy"],

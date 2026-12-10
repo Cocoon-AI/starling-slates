@@ -2,6 +2,13 @@
 
 Paste a screenshot, mark it up, send it to an agent.
 
+- **Named diagrams.** Use the diagram switcher beside the tool rail to name,
+  create, save copies of, rename, switch between, and delete diagrams (with
+  undo on delete). Each diagram keeps its own canvas, viewport, and undo stack
+  in this session; existing single-canvas drawings migrate automatically.
+- **Lightweight selection toolbar.** The floating selection bar sits well clear
+  of the top connection port and automatically hides while you drag, resize,
+  pull a connector, pan, zoom, marquee-select, or edit text.
 - **Paste** (Ctrl+V, or the picture button) drops the clipboard image on the
   canvas as its own item. Paste as many as you like.
 - **Double-click a picture to crop it.** Drag the edges or corners in; drag
@@ -85,3 +92,10 @@ on the platform; the slate does not capture the desktop itself.
 - Clip a region: the tools hide and the hint shows until it ends; it lands on
   the prompt. Send with and without clips; without, the PNG holds every item
   with a margin. Spread items far apart and check the size warning.
+- Select a box: verify the floating toolbar sits clear of the top connection
+  port dot, stays compact without overlapping neighboring controls, and fades
+  away while dragging, resizing, panning, zooming, or typing text, then returns
+  when finished.
+- Create multiple named diagrams, draw distinct content on each, switch back
+  and forth, rename one, save a copy under a new name, delete one and click
+  Undo to restore it, and reload to confirm persistence.

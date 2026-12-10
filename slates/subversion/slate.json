@@ -1,0 +1,27 @@
+{
+  "apiVersion": 1,
+  "name": "Subversion",
+  "icon": "ph:git-branch",
+  "files": [
+    "backend.mjs"
+  ],
+  "backend": {
+    "entry": "backend.mjs",
+    "runtime": "node"
+  },
+  "provides": {
+    "scm": {
+      "protocol": 1,
+      "checkoutRequired": false,
+      "changeRef": {
+        "label": "Revision",
+        "prefixes": [
+          "r"
+        ]
+      },
+      "markers": [
+        ".svn"
+      ]
+    }
+  }
+}

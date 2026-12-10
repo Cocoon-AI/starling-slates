@@ -560,7 +560,9 @@ const clients = new Map(); // root → client, from detect
 async function bound() {
   const root = context?.project?.root;
   if (!root) throw Object.assign(new Error("This slate has no project"), { code: "no-workspace" });
-  let client = clients.get(root);
+  // The project's binding names its client (a Starling newer than 0.284.2 tells
+  // this program in `hello`); before that, work it out as detect does.
+  let client = context?.project?.scm?.settings?.client ?? clients.get(root);
   if (!client) {
     const d = await detect({ root });
     if (d.ok === null) throw Object.assign(new Error(d.message), { code: d.reason });

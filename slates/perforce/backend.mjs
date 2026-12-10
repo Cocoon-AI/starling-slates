@@ -415,7 +415,7 @@ async function prepareEdit({ root, settings = {}, op, paths, to }) {
   const NOT_VERSIONED = /file\(s\) not on client|no such file|not in client view|file\(s\) not opened on this client/i;
 
   if (op === "edit") {
-    const r = await run(["edit"], paths.map(spec));
+    const r = await run(["edit"], paths.map((rel) => spec(rel)));
     for (const rel of paths) {
       const lines = about(r.lines, rel);
       const done = r.rows.some((x) => x.clientFile && isAt(x.clientFile, rel) && /^(edit|add)$/.test(x.action))

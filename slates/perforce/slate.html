@@ -1,0 +1,876 @@
+<!doctype html>
+<html>
+<head>
+<title>Perforce</title>
+<meta name="slate-tone" content="ledger-exact, depot-true, workbench-plain">
+<style>
+:root { --cf-motion-feel: crisp; --cf-page-pad: 0px; }
+html, body { height: 100%; }
+.p4 {
+  --mono: var(--font-code, ui-monospace, monospace);
+  --tint: color-mix(in srgb, var(--accent-default) 13%, transparent);
+  --ok: var(--status-success, #3fb950);
+  --warn: var(--status-warn, #d29922);
+  --err: var(--status-error, #f85149);
+  --info: var(--status-info, #8ea2ff);
+  height: 100vh; min-height: 420px;
+  display: flex; flex-direction: column; gap: 0;
+  font-size: var(--fs-md, 13px); color: var(--text-primary);
+}
+.mono { font-family: var(--mono); }
+.muted { color: var(--text-muted); }
+i[data-cf-icon] { flex: none; }
+
+/* the scrolling list above, the diff below */
+.top { flex: 0 1 auto; min-height: 140px; overflow: auto; display: flex; flex-direction: column; gap: 0; padding-bottom: 10px; }
+
+/* the header band: where you are, and how far behind */
+.head { flex: none; background: var(--bg-window); border-bottom: 1px solid var(--border-subtle); padding: 10px 12px 0; display: flex; flex-direction: column; gap: 8px; }
+.split { flex: none; height: 10px; cursor: row-resize; display: flex; align-items: center; justify-content: center; touch-action: none; }
+.split::before { content: ""; width: 40px; height: 3px; border-radius: 2px; background: var(--border-strong); transition: background var(--motion-fast, 120ms); }
+.split:hover::before, .split.drag::before { background: var(--accent-default); }
+
+/* who and where */
+.who { display: flex; align-items: center; gap: 8px; min-height: 22px; flex-wrap: wrap; }
+.who .ws { font-weight: 600; color: var(--text-strong); }
+.who .stream { font-family: var(--mono); font-size: var(--fs-xs, 11px); color: var(--text-secondary); }
+.who .grow { flex: 1; }
+.login { display: inline-flex; align-items: center; gap: 6px; background: none; border: 0; padding: 2px 4px; border-radius: 6px; color: var(--text-muted); font: inherit; font-size: var(--fs-xs, 11px); cursor: pointer; }
+.login .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
+.login[data-state="expired"] { color: var(--warn); }
+.login[data-state="expired"] .dot { background: var(--warn); }
+.login[data-state="offline"] { color: var(--err); }
+.login[data-state="offline"] .dot { background: var(--err); }
+
+/* behind head */
+.sync { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; align-items: center; }
+.sync .say b { color: var(--text-strong); font-variant-numeric: tabular-nums; }
+.sync .say .hot { color: var(--warn); }
+.sync .strip { grid-column: 1 / -1; margin: 0 -12px; padding: 0 12px; background: linear-gradient(to bottom, transparent, color-mix(in srgb, var(--text-primary) 4%, transparent)); }
+.sync svg { display: block; width: 100%; height: 24px; overflow: visible; }
+.sync .axis { stroke: var(--border-strong); }
+.sync .tick { fill: var(--text-muted); opacity: .55; }
+.sync .tick.touch { fill: var(--warn); opacity: 1; }
+.sync .tick.synced { fill: var(--border-strong); opacity: .9; }
+.sync .tick.on { fill: var(--accent-default); opacity: 1; }
+.sync .you { fill: var(--accent-default); }
+.sync .hover { grid-column: 1 / -1; min-height: 17px; margin-bottom: 6px; font-size: var(--fs-xs, 11px); color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sync .hover .cl { font-family: var(--mono); color: var(--text-primary); }
+
+/* section heading */
+.sh { display: flex; align-items: center; gap: 8px; padding: 14px 12px 6px; }
+.sh .t { font-size: 10.5px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: var(--text-secondary); }
+.sh .rule { flex: 1; height: 1px; background: var(--border-subtle); }
+.sh .n { font-size: var(--fs-xs, 11px); color: var(--text-muted); }
+.sh .grow { flex: 1; }
+.tipicon { display: inline-flex; color: var(--text-muted); cursor: help; font-size: 12px; }
+
+/* changelist group */
+.cl { border-bottom: 1px solid var(--border-subtle); }
+.cl.sel { z-index: 1; background: color-mix(in srgb, var(--text-primary) 4%, var(--bg-raised)); margin-top: -1px; border-top: 1px solid var(--border-strong); border-bottom-color: var(--border-strong);
+  box-shadow: 0 -6px 14px -10px rgba(0,0,0,.6), 0 8px 18px -10px rgba(0,0,0,.6); position: relative; }
+.clh { display: flex; align-items: center; gap: 6px; padding: 0 10px 0 8px; min-height: 32px; }
+.clh .pick { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; background: none; border: 0; padding: 4px 2px; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: 5px; }
+.clh .pick:focus-visible, .row:focus-visible, .ib:focus-visible, .login:focus-visible { outline: 2px solid var(--accent-default); outline-offset: -2px; }
+.clh .chev { color: var(--text-muted); display: inline-flex; }
+.clh .num { font-family: var(--mono); font-size: var(--fs-xs, 11px); color: var(--text-muted); white-space: nowrap; min-width: 52px; }
+.clh .d { flex: 1; min-width: 0; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cl.sel .clh .d { color: var(--text-strong); font-weight: 600; }
+.clh .d.none { color: var(--text-muted); }
+.cl.nco .clh .d { color: var(--text-secondary); }
+.clh .c { font-size: var(--fs-xs, 11px); color: var(--text-muted); font-variant-numeric: tabular-nums; min-width: 14px; text-align: right; }
+.clh .chip { font-size: var(--fs-xs, 11px); color: var(--warn); display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
+.rows { border-top: 1px solid var(--border-subtle); }
+
+/* file rows */
+.row { display: grid; grid-template-columns: 16px minmax(0,1fr) auto auto; gap: 8px; align-items: center; min-height: 27px; padding: 0 6px 0 12px; cursor: pointer; }
+.row:hover { background: color-mix(in srgb, var(--text-primary) 4%, transparent); }
+.row.sel { background: var(--tint); }
+.k { display: inline-flex; justify-content: center; font-size: 13px; }
+.k[data-a="edit"] { color: var(--accent-default); }
+.k[data-a="add"] { color: var(--ok); }
+.k[data-a="move"] { color: var(--info); }
+.k[data-a="delete"] { color: var(--err); }
+.k[data-a="disk"] { color: var(--text-muted); }
+.path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; font-family: var(--mono); font-size: var(--fs-sm, 12px); }
+.path > span { direction: ltr; unicode-bidi: plaintext; }
+.path .dir { color: var(--text-muted); }
+.marks { display: inline-flex; gap: 6px; align-items: center; color: var(--text-muted); font-size: 12px; font-family: var(--mono); }
+.marks .mine { color: var(--accent-default); }
+.marks .theirs, .marks .stale { color: var(--warn); }
+.marks .needs { color: var(--err); font: 600 var(--fs-xs, 11px) var(--font-ui, sans-serif); }
+.marks .rev { font-size: var(--fs-xs, 11px); }
+.ra { display: inline-flex; gap: 0; visibility: hidden; }
+.row:hover .ra, .row:focus-within .ra, .row.sel .ra { visibility: visible; }
+.ib { background: none; border: 0; color: var(--text-secondary); width: 24px; height: 24px; border-radius: 5px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; font-size: 13px; }
+.ib:hover { background: color-mix(in srgb, var(--text-primary) 8%, transparent); color: var(--text-primary); }
+.ib[disabled] { opacity: .4; cursor: default; }
+.ib.danger:hover { color: var(--err); }
+
+/* inline confirm */
+.confirm { margin: 4px 8px 8px; border: 1px solid color-mix(in srgb, var(--err) 45%, var(--border-subtle)); border-radius: 6px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; background: color-mix(in srgb, var(--err) 6%, transparent); font-size: var(--fs-sm, 12px); }
+.confirm.go { border-color: color-mix(in srgb, var(--accent-default) 50%, var(--border-subtle)); background: var(--tint); }
+.confirm .cmd { font-family: var(--mono); font-size: var(--fs-xs, 11px); color: var(--text-muted); overflow-wrap: anywhere; }
+.btns { display: flex; gap: 6px; justify-content: flex-end; align-items: center; flex-wrap: wrap; }
+
+/* the submit box, inside the picked changelist */
+.sbox { border-top: 1px solid var(--border-subtle); background: var(--bg-surface); padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+.sf .sbox textarea.sf-input { font: inherit; line-height: 1.45; resize: none; overflow-y: auto; field-sizing: content;
+  min-height: calc(3lh + 14px); max-height: calc(16lh + 14px); }
+.why { display: flex; gap: 6px; align-items: flex-start; font-size: var(--fs-xs, 11px); color: var(--warn); }
+.why i { margin-top: 2px; }
+
+/* diff pane */
+.diffpane { flex: 1 0 auto; border-top: 1px solid var(--border-subtle); overflow: hidden; background: var(--bg-window); display: flex; flex-direction: column; min-height: 90px; }
+.dh { display: flex; align-items: center; gap: 6px; padding: 3px 4px 3px 10px; background: var(--bg-raised); border-bottom: 1px solid var(--border-subtle); min-height: 32px; }
+.dh .t { flex: 1; min-width: 0; font-size: var(--fs-sm, 12px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dh .t b { color: var(--text-strong); }
+.dh .t span { color: var(--text-muted); font-size: var(--fs-xs, 11px); margin-left: 6px; }
+.db { flex: 1; overflow: auto; }
+.diff { font-family: var(--mono); font-size: 12px; line-height: 1.55; min-width: max-content; padding-bottom: 4px; }
+.diff .hunk { color: var(--text-muted); background: color-mix(in srgb, var(--text-primary) 4%, transparent); padding: 2px 10px; }
+.diff .ln { display: grid; grid-template-columns: 36px 36px 14px auto; white-space: pre; padding-right: 12px; }
+.diff .ln .o, .diff .ln .n { color: var(--text-muted); text-align: right; padding-right: 8px; user-select: none; opacity: .7; }
+.diff .ln .s { color: var(--text-muted); user-select: none; }
+.diff .ln.add { background: color-mix(in srgb, var(--ok) 13%, transparent); }
+.diff .ln.del { background: color-mix(in srgb, var(--err) 12%, transparent); }
+.note { padding: 12px; color: var(--text-secondary); display: flex; flex-direction: column; gap: 8px; font-size: var(--fs-sm, 12px); }
+.warnline { display: flex; gap: 8px; align-items: center; margin: 8px 8px 0; padding: 6px 8px; border-radius: 6px; font-size: var(--fs-xs, 11px); background: color-mix(in srgb, var(--warn) 9%, transparent); border: 1px solid color-mix(in srgb, var(--warn) 30%, transparent); }
+.warnline > i { color: var(--warn); }
+.warnline > span { flex: 1; }
+.empty { flex: none; padding: 14px 12px; color: var(--text-muted); font-size: var(--fs-sm, 12px); display: flex; gap: 8px; align-items: center; justify-content: center; }
+
+/* log */
+.log { margin: 10px 12px 0; }
+.log summary { cursor: pointer; color: var(--text-muted); font-size: var(--fs-xs, 11px); list-style: none; display: inline-flex; gap: 6px; align-items: center; }
+.log summary::-webkit-details-marker { display: none; }
+.log ol { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+.log li { display: grid; grid-template-columns: 40px minmax(0,1fr) auto; gap: 8px; font-size: var(--fs-xs, 11px); }
+.log li .c { font-family: var(--mono); color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.log li .r { color: var(--text-muted); }
+.said { min-height: 16px; font-size: var(--fs-xs, 11px); color: var(--text-secondary); }
+
+/* move menu */
+.menu { position: fixed; z-index: 20; background: var(--bg-raised); border: 1px solid var(--border-strong); border-radius: 8px; padding: 4px; box-shadow: 0 8px 24px rgba(0,0,0,.3); min-width: 230px; }
+.menu .mh { font-size: var(--fs-xs, 11px); color: var(--text-muted); padding: 4px 8px 2px; }
+.menu button { display: flex; width: 100%; gap: 8px; align-items: baseline; background: none; border: 0; color: var(--text-primary); padding: 6px 8px; border-radius: 5px; text-align: left; cursor: pointer; font: inherit; }
+.menu button:hover, .menu button:focus-visible { background: var(--tint); outline: none; }
+.menu .num { font-family: var(--mono); color: var(--text-muted); font-size: var(--fs-xs, 11px); }
+.menu .sep { height: 1px; background: var(--border-subtle); margin: 4px 0; }
+
+/* hover card */
+.tip { position: fixed; z-index: 30; max-width: 260px; background: var(--bg-raised); border: 1px solid var(--border-strong); border-radius: 8px; padding: 8px 10px; box-shadow: 0 10px 28px rgba(0,0,0,.35); pointer-events: none; display: flex; flex-direction: column; gap: 3px; opacity: 0; transition: opacity var(--motion-fast, 120ms); }
+.tip.on { opacity: 1; }
+.tip .h { color: var(--text-strong); font-weight: 600; font-size: var(--fs-md, 13px); }
+.tip .b { color: var(--text-secondary); font-size: var(--fs-sm, 12px); }
+.tip .cmd { font-family: var(--mono); font-size: var(--fs-xs, 11px); color: var(--text-muted); border-top: 1px solid var(--border-subtle); padding-top: 4px; margin-top: 2px; overflow-wrap: anywhere; }
+
+.lists { display: flex; flex-direction: column; border-top: 1px solid var(--border-subtle); }
+.gate { margin: 12px; display: flex; gap: 12px; align-items: flex-start; border: 1px solid var(--border-subtle); border-radius: 8px; padding: 14px; background: var(--bg-raised); }
+.gate > i { font-size: 18px; color: var(--accent-default); margin-top: 2px; }
+.gate b { color: var(--text-strong); }
+.gate p { margin: 4px 0 10px; color: var(--text-secondary); font-size: var(--fs-sm, 12px); overflow-wrap: anywhere; }
+#sync[aria-busy="true"] i { animation: p4spin 1s linear infinite; }
+@keyframes p4spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { #sync[aria-busy="true"] i { animation: none; } }
+.sync .tick { cursor: pointer; }
+.sync .acts { display: flex; align-items: center; gap: 6px; }
+.notice { display: grid; grid-template-columns: 16px minmax(0,1fr) auto; gap: 8px; align-items: start; padding: 7px 6px 7px 10px; border-radius: 8px; border: 1px solid var(--border-subtle); background: var(--bg-raised); font-size: var(--fs-sm, 12px); color: var(--text-primary); }
+.notice > i { margin-top: 2px; color: var(--ok); }
+.notice span { overflow-wrap: anywhere; }
+.notice[data-tone="err"] { border-color: color-mix(in srgb, var(--err) 45%, transparent); background: color-mix(in srgb, var(--err) 9%, var(--bg-raised)); }
+.notice[data-tone="err"] > i { color: var(--err); }
+button.stream { background: none; border: 0; padding: 0; font: inherit; cursor: pointer; }
+button.stream:hover { color: var(--text-primary); text-decoration: underline; }
+.ib[aria-pressed="true"] { color: var(--accent-default); background: var(--tint); }
+.vlist { display: flex; flex-direction: column; padding: 4px 0 8px; }
+.vgroup { padding: 8px 12px 3px; font-size: var(--fs-xs, 11px); color: var(--text-secondary); font-weight: 600; }
+.vrow { display: grid; grid-template-columns: 16px auto minmax(0,1fr) auto; gap: 8px; align-items: center; min-height: 26px; padding: 0 12px; font-size: var(--fs-sm, 12px); color: var(--text-primary); }
+div.vrow { grid-template-columns: 16px minmax(0,1fr) auto; }
+.vrow > i { color: var(--text-muted); }
+.vrow .p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.vrow .m { color: var(--text-muted); white-space: nowrap; font-size: var(--fs-xs, 11px); }
+.vrow .num { font-family: var(--mono); color: var(--text-secondary); font-size: var(--fs-xs, 11px); }
+.vrow .tag { color: var(--warn); white-space: nowrap; font-size: var(--fs-xs, 11px); }
+button.vrow { width: 100%; text-align: left; background: none; border: 0; font: inherit; cursor: pointer; }
+button.vrow:hover, button.vrow:focus-visible { background: color-mix(in srgb, var(--text-primary) 4%, transparent); }
+</style>
+</head>
+<body>
+<div class="sf p4" id="app"></div>
+<div class="tip" id="tip" role="tooltip"></div>
+<script>
+const { html: h, attrs: a } = SlateFoundation;
+const app = document.getElementById("app");
+
+// ── state ─────────────────────────────────────────────────────────────────
+// `D` is what the program last read; `S` is the page's own: what is open,
+// picked and being confirmed. Nothing here is saved: Perforce is the record.
+let D = null;
+const S = {
+  phase: "loading",          // loading | ready | error
+  error: null,               // { code, message }
+  pick: null,                // the changelist whose submit box is open
+  open: { nco: true },
+  file: null,                // { list, p }
+  diff: null,                // { key, loading, value, error }
+  change: null,              // a changelist shown in the pane: { id, loading, value, error }
+  view: null,                // a read-only list in the pane: { kind, loading, value, error }
+  reveal: null,              // a changelist the app asked to show, until the data is in
+  paneH: Math.round(Math.min(250, Math.max(120, innerHeight * 0.36))),
+  confirm: null,             // { kind: "revert", key } | { kind: "submit", list }
+  menu: null,
+  busy: null,                // what is running, for the buttons
+  hoverCl: null,
+  said: "",
+  descs: {},                 // typed descriptions not yet saved, by changelist
+  conflict: {},              // path → true when an automatic merge could not
+  log: [],
+};
+
+const now = () => new Date().toTimeString().slice(0, 5);
+let saidTimer = 0;
+function say(text, tone = "ok") {
+  S.said = text || ""; S.saidTone = tone; S.saidLoadError = false;
+  clearTimeout(saidTimer);
+  if (S.said && tone === "ok") saidTimer = setTimeout(() => { S.said = ""; render(); }, 8000);
+}
+const plural = (n, w) => n + " " + w + (n === 1 ? "" : "s");
+function split(p) { const i = p.lastIndexOf("/"); return [p.slice(0, i + 1), p.slice(i + 1)]; }
+const base = (p) => split(p)[1];
+const lists = () => D?.lists ?? [];
+const listOf = (id) => lists().find((l) => l.id === id);
+const fileAt = (list, p) => (list === "nco" ? D?.nco ?? [] : listOf(list)?.files ?? []).find((f) => f.p === p);
+const behind = () => (D?.incoming ?? []).filter((c) => c.cl > D.have);
+const stream = () => D?.who?.stream ?? D?.who?.client ?? "the depot";
+const clName = (id) => (id === "default" ? "the default changelist" : "#" + id);
+const descOf = (l) => S.descs[l.id] ?? l.desc;
+function bytes(n) { return n == null ? "?" : n < 1024 ? n + " B" : n < 1048576 ? (n / 1024).toFixed(1) + " KB" : (n / 1048576).toFixed(1) + " MB"; }
+function logCmd(c, r) { S.log.unshift([now(), c, r]); S.log = S.log.slice(0, 12); }
+const tip = (t, b = "", c = "") => JSON.stringify([t, b, c]);
+// A file's key is `<list>|<path>`; a path may hold a `|` itself.
+const unkey = (k) => { const i = k.indexOf("|"); return [k.slice(0, i), k.slice(i + 1)]; };
+
+// ── talking to the program ────────────────────────────────────────────────
+async function call(op, input = {}, timeoutMs) {
+  return slate.backend.call(op, input, timeoutMs ? { timeoutMs } : undefined);
+}
+const ERR = {
+  "not-approved": "Starling asks before running this connector's program. Approve it to see your workspace.",
+  auth: "Your Perforce ticket has expired. Run p4 login in a terminal, then Retry. Starling never asks for your password.",
+  unreachable: "The Perforce server isn't answering.",
+  "no-workspace": "This project isn't a Perforce workspace of yours.",
+  "tool-missing": "p4 isn't installed, or isn't on PATH.",
+};
+async function load(quiet) {
+  if (!quiet) { S.phase = D ? S.phase : "loading"; render(); }
+  try {
+    D = await call("panelState");
+    S.phase = "ready"; S.error = null;
+    // A read that failed said so; this one worked, so take it back.
+    if (S.saidLoadError) { S.said = ""; S.saidLoadError = false; }
+    if (S.pick && S.pick !== "default" && !listOf(S.pick)) S.pick = null;
+    if (S.file && !fileAt(S.file.list, S.file.p)) { S.file = null; S.diff = null; }
+    if (!S.pick) S.pick = (lists().find((l) => l.files.length && l.id !== "default") ?? lists()[0])?.id ?? null;
+    applyReveal();
+  } catch (e) {
+    S.phase = D ? "ready" : "error";
+    S.error = { code: e?.code ?? "failed", message: String(e?.message ?? e) };
+    if (D) { say(ERR[S.error.code] ?? S.error.message, "err"); S.saidLoadError = true; }
+  }
+  render();
+}
+async function showDiff(list, p) {
+  const key = list + "|" + p;
+  S.diff = { key, loading: true };
+  render();
+  try {
+    const value = await call("panelDiff", { path: p });
+    if (S.diff?.key === key) S.diff = { key, value };
+  } catch (e) {
+    if (S.diff?.key === key) S.diff = { key, error: String(e?.message ?? e) };
+  }
+  render();
+}
+/** Run one write, log it, say how it went, then read again. */
+// The app opened this panel at a changelist (a `CL 255` link in a session).
+// One of this workspace's pending lists is picked and opened; any other is
+// described in the lower pane.
+slate.on("reveal", (r) => {
+  if (r?.kind === "branch" && typeof r.id === "string" && r.id.startsWith("//")) {
+    S.reveal = null;
+    return void showView("stream", { stream: r.id });
+  }
+  if (r?.kind !== "change" || !Number.isInteger(r.id) || r.id <= 0) return;
+  S.reveal = r.id;
+  if (D) applyReveal();
+});
+function applyReveal() {
+  const id = S.reveal;
+  if (!id || !D) return;
+  S.reveal = null;
+  const l = lists().find((x) => x.num === id);
+  if (!l) { S.view = null; return void showChange(id); }
+  S.pick = l.id; S.open[l.id] = true; S.change = null; S.view = null;
+  render();
+  requestAnimationFrame(() => document.getElementById("cl-" + l.id)?.scrollIntoView({ block: "nearest", behavior: "smooth" }));
+}
+// Read-only lists the lower pane can show instead of a diff. A changelist
+// opened from one of them keeps it underneath, for Back.
+const VIEWS = {
+  sync: { op: "panelSyncPreview", title: "What Get latest would bring", icon: "download" },
+  others: { op: "panelOthers", title: "Opened by others", icon: "users" },
+  shelves: { op: "panelShelves", title: "Shelves", icon: "archive" },
+  stream: { op: "panelStream", title: "Stream", icon: "git-branch" },
+};
+const viewTitle = (v) => v.kind === "stream" ? "Stream " + v.input.stream : VIEWS[v.kind].title;
+async function showView(kind, input = {}) {
+  const same = S.view?.kind === kind && JSON.stringify(S.view.input) === JSON.stringify(input);
+  if (same && !S.change && !S.view.loading) { S.view = null; render(); return; }
+  S.file = null; S.diff = null; S.change = null; S.view = { kind, input, loading: true };
+  render();
+  const mine = () => S.view?.kind === kind && S.view.input === input;
+  try {
+    const value = await call(VIEWS[kind].op, input, 150000);
+    if (mine()) S.view = { kind, input, value };
+  } catch (e) {
+    if (mine()) S.view = { kind, input, error: String(e?.message ?? e) };
+  }
+  render();
+}
+// A depot path inside the workspace's stream, shown without the stream.
+const depotRel = (d) => { const st = D?.who?.stream; return st && d.startsWith(st + "/") ? d.slice(st.length + 1) : d; };
+
+async function showChange(id) {
+  S.file = null; S.diff = null; S.change = { id, loading: true };
+  render();
+  try {
+    const value = await call("panelDescribe", { change: id });
+    if (S.change?.id === id) S.change = { id, value };
+  } catch (e) {
+    if (S.change?.id === id) S.change = { id, error: String(e?.message ?? e) };
+  }
+  render();
+}
+
+const ACT_NAME = { desc: "Saving the description", revert: "Revert", checkout: "Check out", move: "Moving the file", new: "New changelist", submit: "Submit", sync: "Get latest", resolve: "Merge", merge: "The merge tool" };
+async function act(label, cmd, op, input, after, timeoutMs) {
+  if (S.busy) return;
+  S.busy = label; say(""); render();
+  try {
+    const r = await call(op, input, timeoutMs);
+    logCmd(cmd, "ok");
+    say(after(r) ?? "");
+  } catch (e) {
+    logCmd(cmd, "failed");
+    say((ACT_NAME[label] ?? label) + " didn't work. " + ((ERR[e?.code] ?? "") || String(e?.message ?? e)), "err");
+  }
+  S.busy = null;
+  await load(true);
+}
+
+// ── pieces ────────────────────────────────────────────────────────────────
+const KIND = {
+  edit: ["pencil", "Checked out for edit", "You can change it. It goes to the server when its changelist is submitted."],
+  add: ["plus", "New file, marked for add", "Not on the server yet. Submitting adds it."],
+  move: ["arrow-right", "Moved or renamed", ""],
+  delete: ["trash-2", "Marked for delete", "Gone from your disk. Submitting deletes it on the server."],
+  disk: ["file", "Changed, not checked out", "You edited it without telling Perforce. Check it out to submit it."],
+};
+
+function who() {
+  const w = D?.who ?? {};
+  const exp = w.login === "expired" || S.error?.code === "auth";
+  const off = !exp && S.error?.code === "unreachable";
+  const until = w.ticketSeconds ? new Date(Date.now() + w.ticketSeconds * 1000).toTimeString().slice(0, 5) : null;
+  return h`<div class="who">
+    <span class="ws">${w.client ?? "Perforce"}</span>${w.stream ? h`<button class="stream" data-stream="${w.stream}" data-tip="${tip("Stream " + w.stream, "Its latest submits.", "p4 changes -s submitted " + w.stream + "/...")}">${w.stream}</button>` : ""}
+    <span class="grow"></span>
+    <span class="login" data-state="${exp ? "expired" : off ? "offline" : "ok"}" data-cf-bloom tabindex="0"
+      data-tip="${off ? tip("Can't reach the server", (w.server ?? "The Perforce server") + " isn't answering. The panel tries again every minute; Read again tries now.", "p4 -ztag info") : exp ? tip("Your ticket expired", "Run p4 login in a terminal, then Retry. Starling never asks for your Perforce password.", "p4 login") : tip("Signed in as " + (w.user ?? "?"), "On " + (w.server ?? "the server") + "." + (until ? " Your ticket lasts until " + until + "." : ""))}">
+      <span class="dot"></span>${exp ? "Log in" : off ? "Offline" : w.user ?? ""}</span>
+    <button class="ib" data-view="others" aria-label="Opened by others" ${a({ "aria-pressed": String(S.view?.kind === "others") })}
+      data-tip="${tip("Opened by others", "Files in your workspace that someone else has checked out, and who holds a lock.", "p4 opened -a //" + (w.client ?? "") + "/...")}"><i data-cf-icon="users"></i></button>
+    <button class="ib" data-view="shelves" aria-label="Shelves" ${a({ "aria-pressed": String(S.view?.kind === "shelves") })}
+      data-tip="${tip("Shelves", "Shelved changelists that touch your workspace's files. Read only here: shelve and unshelve in P4V.", "p4 changes -s shelved //" + (w.client ?? "") + "/...")}"><i data-cf-icon="archive"></i></button>
+    <button class="ib" id="refresh" aria-label="Refresh" ${a({ disabled: !!S.busy })} data-tip="${tip("Read again", "Reads your changelists and the stream from the server.")}"><i data-cf-icon="refresh-cw"></i></button>
+  </div>`;
+}
+
+function sync() {
+  const inc = D.incoming ?? [];
+  const b = behind(), touch = b.filter((c) => c.touch).length, W = 600, y0 = 19;
+  const step = W / (inc.length + 1);
+  const youIx = inc.findIndex((c) => c.cl > D.have);
+  const youX = youIx < 0 ? W - step / 2 : step * youIx + step / 2;
+  const hov = inc.find((c) => c.cl === S.hoverCl);
+  const syncing = S.busy === "sync";
+  return h`<div class="sync" id="sync-card">
+    <div class="say">${b.length
+      ? h`<b data-cf-tween>${b.length}</b> change${b.length === 1 ? "" : "s"} behind head${touch ? h` · <span class="hot">${touch} touch your files</span>` : ""}`
+      : h`<b>Up to date</b> <span class="muted">at @${D.head}</span>`}</div>
+    <span class="acts">
+    ${b.length ? h`<button class="ib" data-view="sync" aria-label="Preview Get latest" ${a({ "aria-pressed": String(S.view?.kind === "sync"), disabled: syncing })}
+      data-tip="${tip("Preview Get latest", "Lists the files it would bring, and which of yours it would ask you to merge. Changes nothing.", "p4 sync -n //" + D.who.client + "/...")}"><i data-cf-icon="eye"></i></button>` : ""}
+    <button class="sf-button" data-size="compact" id="sync" data-person-gesture data-tone="${b.length ? "primary" : "quiet"}" ${a({ disabled: !b.length || !!S.busy, "aria-busy": String(syncing) })}
+      data-tip="${tip("Get latest", "Brings every file to the stream's head. Files you have checked out get merged with what arrives; any that overlap ask you to resolve them.", "p4 sync //" + D.who.client + "/...")}">
+      <i data-cf-icon="${syncing ? "refresh-cw" : "download"}"></i> ${syncing ? "Getting…" : "Get latest"}</button>
+    </span>
+    ${inc.length ? h`<div class="strip"><svg viewBox="0 0 ${W} 24" preserveAspectRatio="none" aria-label="Changes submitted to the stream">
+      <line class="axis" x1="0" y1="${y0 + 0.5}" x2="${W}" y2="${y0 + 0.5}"></line>
+      ${inc.map((c, i) => { const ht = 4 + Math.min(c.files, 9) * 1.5; const cls = "tick" + (c.cl <= D.have ? " synced" : c.touch ? " touch" : "") + (S.hoverCl === c.cl ? " on" : ""); return h`<rect class="${cls}" data-cl="${c.cl}" x="${step * (i + 1) - 4}" y="${y0 - ht}" width="8" height="${ht}" rx="1.5"></rect>`; })}
+      <rect class="you" x="${youX - 1.5}" y="0" width="3" height="24" rx="1.5"></rect></svg></div>
+    <div class="hover">${hov
+      ? h`<span class="cl">@${hov.cl}</span> ${hov.user}: ${hov.desc} · ${plural(hov.files, "file")}${hov.touch ? h` · <span style="color:var(--warn)">touches yours</span>` : ""}`
+      : b.length ? "Amber marks touch your files. Click a mark to see it." : "The stream's recent changes. Click a mark to see it."}</div>` : ""}
+  </div>`;
+}
+
+function marks(f) {
+  return h`<span class="marks">
+    ${f.stale ? h`<i class="stale" data-cf-icon="arrow-down" data-tip="${tip("Newer revision on the server", "Someone submitted to this file after you got latest. Get latest, then resolve, before you submit.")}"></i>` : ""}
+    ${f.resolve ? h`<span class="needs" data-tip="${tip("Needs resolving", "Get latest brought a change that overlaps yours. Pick the file to merge it.", "p4 resolve")}">resolve</span>` : ""}
+    ${f.lock === "you" ? h`<i class="mine" data-cf-icon="lock" data-tip="${tip("Locked by you", "Nobody else can check it out until you submit or revert. Unreal assets lock this way.")}"></i>` : ""}
+    ${f.lockedBy ? h`<i class="theirs" data-cf-icon="lock" data-tip="${tip("Locked by " + f.lockedBy, "You can't check it out until they submit or revert. Your edit stays on disk.")}"></i>` : ""}
+    ${f.others ? h`<i data-cf-icon="users" data-tip="${tip("Also checked out by " + f.others.join(", "), "Whoever submits second has to merge.")}"></i>` : ""}
+    ${f.rev ? h`<span class="rev" data-tip="${tip("Revision #" + f.rev, "The server revision your copy started from.")}">#${f.rev}</span>` : ""}
+  </span>`;
+}
+function revertSays(f) {
+  return f.a === "add" ? "It stays on your disk, no longer marked for add."
+    : f.a === "delete" ? "It comes back as it was at #" + f.rev + "."
+    : f.a === "move" ? "It goes back to " + base(f.from ?? f.p) + (f.rev ? " at #" + f.rev : "") + ", and your changes are thrown away."
+    : "Your changes are thrown away and it goes back to #" + f.rev + ".";
+}
+
+function fileRow(f, list) {
+  const [dir, name] = split(f.p);
+  const key = list + "|" + f.p;
+  const sel = S.file && S.file.list === list && S.file.p === f.p;
+  const nco = list === "nco";
+  const k = KIND[f.a];
+  const kt = f.a === "move" ? tip(k[1], f.from ? "From " + f.from + ". Submitting moves it on the server too." : "") : tip(k[1], k[2]);
+  const conf = S.confirm?.kind === "revert" && S.confirm.key === key;
+  return h`<div class="${"row" + (sel ? " sel" : "")}" id="${"row-" + key}" data-key="${key}" data-file="${key}" tabindex="0" role="button" ${a({ "aria-pressed": String(!!sel), "aria-label": name })}>
+      <span class="k" data-a="${f.a}" data-tip="${kt}"><i data-cf-icon="${k[0]}"></i></span>
+      <span class="path"><span><span class="dir">${dir}</span>${name}</span></span>
+      ${marks(f)}
+      <span class="ra">${nco
+        ? h`<button class="ib" data-checkout="${key}" ${a({ disabled: !!f.lockedBy || !!S.busy, "aria-label": "Check out" })} data-tip="${f.lockedBy ? tip("Locked by " + f.lockedBy, "Can't check it out until they submit or revert.") : tip("Check out", "Tells Perforce you changed it, into the default changelist.", "p4 reconcile " + f.p)}"><i data-cf-icon="pencil"></i></button>`
+        : h`<button class="ib" data-move="${key}" ${a({ disabled: !!S.busy })} aria-label="Move to changelist" data-tip="${tip("Move to another changelist", "Changes which changelist it submits with. Nothing else changes.", "p4 reopen -c <change> " + f.p)}"><i data-cf-icon="arrow-right"></i></button>
+            <button class="ib danger" data-revert="${key}" ${a({ disabled: !!S.busy })} aria-label="Revert" data-tip="${tip("Revert", revertSays(f), "p4 revert " + f.p)}"><i data-cf-icon="rotate-ccw"></i></button>`}
+      </span>
+    </div>
+    ${conf ? h`<div class="confirm" id="confirm"><div><b>Revert ${name}?</b> ${revertSays(f)}</div>
+      <div class="cmd">p4 revert ${f.p}</div>
+      <div class="btns"><button class="sf-button" data-size="compact" data-cancel>Cancel</button>
+        <button class="sf-button" data-size="compact" data-tone="danger" data-person-gesture data-do-revert="${key}">Revert</button></div></div>` : ""}`;
+}
+
+function group(l) {
+  const picked = S.pick === l.id;
+  const open = picked || S.open[l.id];
+  const stale = l.files.filter((f) => f.stale || f.resolve);
+  const d = descOf(l);
+  const first = d.split("\n")[0];
+  return h`<section class="${"cl" + (picked ? " sel" : "")}" id="${"cl-" + l.id}" data-key="${l.id}">
+    <div class="clh">
+      <button class="pick" data-pick="${l.id}" ${a({ "aria-expanded": String(!!open) })}
+        data-tip="${picked ? tip("Collapse", "") : tip(l.num ? "Changelist #" + l.num : "Default changelist", "Show its files and its submit box.")}">
+        <span class="chev"><i data-cf-icon="${open ? "chevron-down" : "chevron-right"}"></i></span>
+        <span class="num">${l.num ? "#" + l.num : "default"}</span>
+        <span class="${"d" + (first ? "" : " none")}">${first || "No description yet"}</span>
+      </button>
+      ${!picked && stale.length ? h`<span class="chip" data-tip="${tip(plural(stale.length, "file") + " behind head", "Get latest and resolve before this can be submitted.")}"><i data-cf-icon="arrow-down"></i>${stale.length}</span>` : ""}
+      <span class="c" data-cf-tween data-tip="${tip(plural(l.files.length, "file") + " checked out here", "")}">${l.files.length}</span>
+    </div>
+    ${open ? h`<div class="rows" id="${"rows-" + l.id}" data-cf-flip data-cf-arrive="fade" data-cf-leave="collapse">
+      ${l.files.length ? l.files.map((f) => fileRow(f, l.id)) : h`<div class="row muted" style="cursor:default"><span></span><span>Empty. Move files here with <i data-cf-icon="arrow-right"></i> on a file.</span></div>`}
+    </div>` : ""}
+    ${picked ? submitBox(l, stale) : ""}
+  </section>`;
+}
+
+function submitBox(l, stale) {
+  const n = l.files.length, out = l.outside ?? 0;
+  const d = descOf(l);
+  const conf = S.confirm?.kind === "submit" && S.confirm.list === l.id;
+  const blocked = !n || !!stale.length || !d.trim() || !!S.busy;
+  const why = !n ? "Nothing to submit." : stale.length
+    ? (stale.some((f) => f.resolve) ? base(stale.find((f) => f.resolve).p) + " needs resolving first." : (stale.length === 1 ? base(stale[0].p) + " is" : plural(stale.length, "file") + " are") + " behind head. Get latest above, then submit.")
+    : !d.trim() ? "Write a description to submit." : "";
+  return h`<div class="sbox">
+    <textarea class="sf-input" id="${"desc-" + l.id}" data-desc="${l.id}" aria-label="Changelist description" placeholder="What this change does, for whoever gets it next">${d}</textarea>
+    ${why ? h`<div class="why"><i data-cf-icon="${stale.length ? "triangle-alert" : "info"}"></i><span>${why}</span></div>` : ""}
+    ${conf ? h`<div class="confirm go"><div><b>Submit ${plural(n + out, "file")} to ${stream()}?</b> ${out ? plural(out, "file") + " of them " + (out === 1 ? "is" : "are") + " outside this project's folder, so this panel doesn't list " + (out === 1 ? "it" : "them") + ". " : ""}Everyone who gets latest receives ${n + out === 1 ? "it" : "them"}. Only another submit can undo it.</div>
+        <div class="cmd">${l.id === "default" ? "p4 submit -d …" : "p4 submit -c " + l.num}</div>
+        <div class="btns"><button class="sf-button" data-size="compact" data-cancel>Back</button><button class="sf-button" data-size="compact" data-tone="primary" data-person-gesture data-do-submit="${l.id}" ${a({ disabled: !!S.busy })}>${S.busy === "submit" ? "Submitting…" : "Submit"}</button></div></div>`
+      : h`<div class="btns">
+        <button class="sf-button" data-size="compact" data-tone="primary" data-ask-submit="${l.id}" ${a({ disabled: blocked })}
+          data-tip="${tip("Submit", "Sends these files to " + stream() + " as one change. You confirm next.", l.id === "default" ? "p4 submit -d <description>" : "p4 submit -c " + l.num)}"><i data-cf-icon="upload"></i> Submit ${n}</button></div>`}
+  </div>`;
+}
+
+function notCheckedOut() {
+  const nco = D.nco ?? [];
+  if (!nco.length) return "";
+  const open = S.open.nco;
+  const can = nco.filter((f) => !f.lockedBy).length;
+  return h`<section class="cl nco" id="cl-nco" data-key="nco">
+    <div class="clh">
+      <button class="pick" data-toggle="nco" ${a({ "aria-expanded": String(!!open) })}>
+        <span class="chev"><i data-cf-icon="${open ? "chevron-down" : "chevron-right"}"></i></span>
+        <span class="d">Changed, not checked out</span></button>
+      <span class="tipicon" tabindex="0" data-tip="${tip("Changed, not checked out", "Files you edited without telling Perforce, usually by clearing read-only. They won't submit until they're checked out.")}"><i data-cf-icon="info"></i></span>
+      <button class="sf-button" data-size="compact" data-tone="quiet" id="checkout-all" ${a({ disabled: !can || !!S.busy })}
+        data-tip="${tip("Check out " + can, "Checks out every changed file here, into the default changelist. Locked files are skipped.", "p4 reconcile")}">Check out ${can}</button>
+    </div>
+    ${open ? h`<div class="rows" id="rows-nco" data-cf-flip data-cf-leave="collapse">${nco.map((f) => fileRow(f, "nco"))}</div>` : ""}
+  </section>`;
+}
+
+const CHANGE_KIND = (a) => /delete/.test(a) ? "delete" : /add|branch/.test(a) && !/move/.test(a) ? "add" : /move/.test(a) ? "move" : "edit";
+function changePane() {
+  const c = S.change, v = c.value;
+  const when = v?.time ? new Date(v.time * 1000).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
+  return h`<div class="diffpane" id="pane" style="${"flex-basis:" + S.paneH + "px;height:" + S.paneH + "px"}">
+    <div class="dh">
+      <span class="k" data-a="edit"><i data-cf-icon="git-commit-horizontal"></i></span>
+      <span class="t"><b>Changelist ${c.id}</b><span>${v ? [v.status, v.user, when].filter(Boolean).join(" · ") : ""}</span></span>
+      ${S.view ? h`<button class="ib" id="paneback" aria-label="Back" data-tip="${tip("Back", "To " + viewTitle(S.view) + ".")}"><i data-cf-icon="arrow-left"></i></button>` : ""}
+      <button class="ib" id="closepane" aria-label="Close" data-tip="${tip("Close", "")}"><i data-cf-icon="x"></i></button>
+    </div>
+    <div class="db" ${a({ "aria-busy": String(!!c.loading) })}>
+      ${c.loading ? h`<div class="note muted">Reading changelist ${c.id}…</div>`
+        : c.error ? h`<div class="note" style="color:var(--err)">${c.error}</div>`
+        : h`<div class="note" style="white-space:pre-wrap">${v.desc || "No description."}</div>
+          <div class="vlist">${v.files.map((x) => h`<div class="vrow"><span class="k" data-a="${CHANGE_KIND(x.a)}"><i data-cf-icon="${KIND[CHANGE_KIND(x.a)][0]}"></i></span><span class="p mono" title="${x.depot}">${depotRel(x.depot)}</span><span class="m mono">${x.rev ? "#" + x.rev : ""}</span></div>`)}</div>`}
+    </div>
+  </div>`;
+}
+
+const SYNC_KIND = { added: ["plus", "New on the server"], deleted: ["trash-2", "Deleted on the server"], updated: ["download", "Newer on the server"], opened: ["git-merge", "Yours, checked out: merge after"] };
+function viewList(v) {
+  const val = v.value;
+  if (v.kind === "sync") {
+    if (!val.files.length) return h`<div class="note muted">Nothing to get. You're at the stream's head.</div>`;
+    return h`<div class="vlist">${val.files.map((x) => { const k = SYNC_KIND[x.a] ?? SYNC_KIND.updated; return h`<div class="vrow" data-tip="${tip(k[1], x.yours ? "You have it checked out. Get latest brings theirs and asks you to merge before you submit." : "")}">
+        <i data-cf-icon="${k[0]}"></i><span class="p mono" title="${x.depot}">${depotRel(x.depot)}</span>
+        ${x.yours ? h`<span class="tag">yours · merge</span>` : h`<span class="m mono">${x.rev ? "#" + x.rev : ""}${x.size != null ? " · " + bytes(x.size) : ""}</span>`}</div>`; })}
+      ${val.total > val.files.length ? h`<div class="note muted">and ${val.total - val.files.length} more</div>` : ""}</div>`;
+  }
+  if (v.kind === "others") {
+    if (!val.files.length) return h`<div class="note muted">Nobody else has your workspace's files checked out.</div>`;
+    const by = new Map();
+    for (const x of val.files) { const k = x.user + "@" + x.client; if (!by.has(k)) by.set(k, []); by.get(k).push(x); }
+    return h`<div class="vlist">${[...by].map(([k, xs]) => h`<div class="vgroup">${k} · ${plural(xs.length, "file")}</div>
+      ${xs.map((x) => h`<div class="vrow" data-tip="${tip(x.lock ? "Locked by " + x.user : "Checked out by " + x.user, x.lock ? "One person at a time: you can't check it out until they submit or revert." : "You can check it out too; whoever submits second merges.")}">
+        <i data-cf-icon="${x.lock ? "lock" : "pencil"}"></i><span class="p mono" title="${x.depot}">${depotRel(x.depot)}</span>
+        <span class="m">${x.a}${x.change && x.change !== "default" ? " · CL " + x.change : ""}</span></div>`)}`)}
+      ${val.total > val.files.length ? h`<div class="note muted">and ${val.total - val.files.length} more</div>` : ""}</div>`;
+  }
+  if (v.kind === "stream") {
+    const yours = val.stream === D?.who?.stream;
+    return h`<div class="vlist">
+      <div class="vgroup">${[val.type, val.parent ? "from " + val.parent : null, yours ? "your workspace's stream" : null].filter(Boolean).join(" · ") || "stream"}</div>
+      ${val.changes.length ? val.changes.map((x) => h`<button class="vrow" data-change="${x.change}" data-tip="${tip("Changelist " + x.change, "Shows its description and files.")}">
+        <i data-cf-icon="git-commit-horizontal"></i><span class="num">#${x.change}</span><span class="p">${x.desc.split("\n")[0] || "No description"}</span>
+        <span class="m">${x.user}${x.time ? " · " + new Date(x.time * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : ""}</span></button>`)
+        : h`<div class="note muted">Nothing submitted to ${val.stream}.</div>`}</div>`;
+  }
+  if (!val.length) return h`<div class="note muted">No shelved changelists touch your workspace's files.</div>`;
+  const me = D?.who?.user;
+  return h`<div class="vlist">${val.map((x) => h`<button class="vrow" data-change="${x.change}" data-tip="${tip("Changelist " + x.change, "Shows its description and shelved files. Unshelve in P4V.")}">
+      <i data-cf-icon="archive"></i><span class="num">#${x.change}</span><span class="p">${x.desc.split("\n")[0] || "No description"}</span>
+      <span class="m">${x.user === me ? "you" : x.user}${x.time ? " · " + new Date(x.time * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : ""}</span></button>`)}</div>`;
+}
+function viewPane() {
+  const v = S.view, V = VIEWS[v.kind];
+  const n = !v.value ? null : Array.isArray(v.value) ? v.value.length : v.kind === "stream" ? v.value.changes.length : v.value.total;
+  return h`<div class="diffpane" id="pane" style="${"flex-basis:" + S.paneH + "px;height:" + S.paneH + "px"}">
+    <div class="dh">
+      <span class="k" data-a="edit"><i data-cf-icon="${V.icon}"></i></span>
+      <span class="t"><b>${viewTitle(v)}</b><span>${n == null ? "" : n === 0 ? "none" : v.kind === "stream" ? "latest " + plural(n, "submit") : plural(n, v.kind === "shelves" ? "changelist" : "file")}</span></span>
+      <button class="ib" data-reread="${v.kind}" aria-label="Read again" ${a({ disabled: !!v.loading })} data-tip="${tip("Read again", "")}"><i data-cf-icon="refresh-cw"></i></button>
+      <button class="ib" id="closepane" aria-label="Close" data-tip="${tip("Close", "")}"><i data-cf-icon="x"></i></button>
+    </div>
+    <div class="db" ${a({ "aria-busy": String(!!v.loading) })}>
+      ${v.loading ? h`<div class="note muted">Reading…</div>` : v.error ? h`<div class="note" style="color:var(--err)">${v.error}</div>` : viewList(v)}
+    </div>
+  </div>`;
+}
+
+function diffPane() {
+  if (S.change) return changePane();
+  if (S.view) return viewPane();
+  const f = S.file && fileAt(S.file.list, S.file.p);
+  if (!f) return h`<div class="empty" id="pane"><i data-cf-icon="file-text"></i>Pick a file to see what changed in it.</div>`;
+  const key = S.file.list + "|" + f.p;
+  const dv = S.diff?.key === key ? S.diff : null;
+  const what = f.a === "add" ? "new file" : f.a === "move" ? "moved" + (f.rev ? ", #" + f.rev + " → yours" : "") : f.a === "delete" ? "deleted" : f.a === "disk" ? "on disk, not checked out" : "#" + f.rev + " → yours";
+  const conflict = S.conflict[f.p];
+  return h`<div class="diffpane" id="pane" style="${"flex-basis:" + S.paneH + "px;height:" + S.paneH + "px"}">
+    <div class="dh">
+      <span class="k" data-a="${f.a}"><i data-cf-icon="${KIND[f.a][0]}"></i></span>
+      <span class="t" title="${f.p}"><b>${base(f.p)}</b><span>${what}</span></span>
+      ${f.a !== "disk" ? h`<button class="ib danger" data-revert="${key}" ${a({ disabled: !!S.busy })} aria-label="Revert" data-tip="${tip("Revert", revertSays(f), "p4 revert " + f.p)}"><i data-cf-icon="rotate-ccw"></i></button>` : ""}
+      ${f.a !== "delete" ? h`<button class="ib" id="openfile" data-path="${f.p}" aria-label="Open the file" data-tip="${tip("Open the file", "Opens it in the editor.")}"><i data-cf-icon="external-link"></i></button>` : ""}
+      <button class="ib" id="closepane" aria-label="Close" data-tip="${tip("Close", "")}"><i data-cf-icon="x"></i></button>
+    </div>
+    <div class="db" ${a({ "aria-busy": String(!!dv?.loading) })}>
+      ${f.resolve && !conflict ? h`<div class="warnline"><i data-cf-icon="git-merge"></i><span>Get latest brought a change that overlaps yours. Merge takes theirs and keeps yours where they don't touch the same lines.</span><button class="sf-button" data-size="compact" data-tone="primary" data-resolve="${f.p}" ${a({ disabled: !!S.busy })} data-tip="${tip("Merge", "Only finishes when nothing conflicts; otherwise it says so and offers your merge tool.", "p4 resolve -am " + f.p)}">Merge</button></div>` : ""}
+      ${f.resolve && conflict ? h`<div class="warnline"><i data-cf-icon="triangle-alert"></i><span>Your change and theirs touch the same lines. Merge them in your merge tool; saving there accepts the result.</span><button class="sf-button" data-size="compact" data-tone="primary" data-mergetool="${f.p}" ${a({ disabled: !!S.busy })} data-tip="${tip("Open in merge tool", "Opens P4Merge (or the tool in P4MERGE) with base, theirs and yours. Save the merge to accept it.", "p4 resolve -ay " + f.p + " (after you save)")}">Merge tool</button></div>` : ""}
+      ${f.lockedBy ? h`<div class="warnline"><i data-cf-icon="lock"></i><span>Locked by ${f.lockedBy}. Your change is on disk only until they submit or revert.</span></div>` : ""}
+      ${!dv || dv.loading ? h`<div class="note muted">Reading the diff…</div>`
+        : dv.error ? h`<div class="note" style="color:var(--err)">${dv.error}</div>`
+        : dv.value.binary ? h`<div class="note"><span><i data-cf-icon="package"></i> Binary · <span class="mono">${bytes(dv.value.binary.before)}</span> → <span class="mono">${bytes(dv.value.binary.after)}</span></span><span class="muted">Unreal assets have no text diff. Open it in the Unreal editor to compare.</span></div>`
+        : dv.value.deleted ? h`<div class="note">Gone from your disk. Submitting deletes it on the server.</div>`
+        : diffView(dv.value.lines)}
+    </div>
+  </div>`;
+}
+function diffView(lines) {
+  return h`<div class="diff">${lines.map((l) => typeof l === "string" ? h`<div class="hunk">${l}</div>`
+    : h`<div class="${"ln " + (l.t === "+" ? "add" : l.t === "-" ? "del" : "")}"><span class="o">${l.o ?? ""}</span><span class="n">${l.n ?? ""}</span><span class="s">${l.t === " " ? "" : l.t}</span><span>${l.x}</span></div>`)}</div>`;
+}
+
+function moveMenu() {
+  if (!S.menu) return "";
+  const [from, p] = unkey(S.menu.key);
+  return h`<div class="menu" id="menu" role="menu" style="${"top:" + S.menu.y + "px;left:" + S.menu.x + "px"}">
+    <div class="mh">Move ${base(p)} to</div>
+    ${lists().filter((l) => l.id !== from).map((l) => h`<button role="menuitem" data-moveto="${l.id}"><span class="num">${l.num ? "#" + l.num : "default"}</span>${descOf(l).split("\n")[0] || "No description yet"}</button>`)}
+    <div class="sep"></div>
+    <button role="menuitem" data-moveto="new"><i data-cf-icon="plus"></i> A new changelist</button>
+  </div>`;
+}
+
+const GROWS = CSS.supports("field-sizing", "content");
+function fitDesc(el) {
+  if (GROWS || !el) return;
+  el.style.height = "auto";
+  el.style.height = Math.min(el.scrollHeight + 2, parseFloat(getComputedStyle(el).maxHeight) || Infinity) + "px";
+}
+function render() { paint(); if (!GROWS) app.querySelectorAll("textarea[data-desc]").forEach(fitDesc); }
+function paint() {
+  if (S.phase === "loading" && !D) {
+    SlateFoundation.render(app, h`<div class="top"><div class="head"><div class="who"><span class="ws">Perforce</span></div>
+      <div class="sync" style="padding-bottom:10px"><span class="cf-skeleton" style="height:16px;width:60%"></span></div></div>
+      <div style="height:120px" aria-busy="true"></div></div>`);
+    return;
+  }
+  if (S.phase === "error" && !D) {
+    const e = S.error ?? {};
+    SlateFoundation.render(app, h`<div class="top"><div class="head" style="padding-bottom:10px"><div class="who"><span class="ws">Perforce</span></div></div>
+      <div class="gate"><i data-cf-icon="${e.code === "auth" ? "key" : e.code === "not-approved" ? "shield" : "circle-alert"}"></i>
+        <div><b>${e.code === "not-approved" ? "Approve the Perforce connector" : e.code === "auth" ? "Log in to Perforce" : "Can't read Perforce"}</b>
+        <p>${ERR[e.code] ?? e.message}</p>${ERR[e.code] && e.code !== "not-approved" ? h`<p class="mono muted">${e.message}</p>` : ""}
+        <button class="sf-button" data-tone="primary" id="retry">${e.code === "not-approved" ? "Approve…" : "Retry"}</button></div></div></div>`);
+    return;
+  }
+  if (D.who?.login === "expired" && !D.lists) {
+    SlateFoundation.render(app, h`<div class="top"><div class="head" style="padding-bottom:10px">${who()}</div><div class="gate"><i data-cf-icon="key"></i><div><b>Log in to Perforce</b><p>${ERR.auth}</p><button class="sf-button" data-tone="primary" id="retry">Retry</button></div></div></div>`);
+    return;
+  }
+  const files = lists().reduce((n, l) => n + l.files.length, 0);
+  SlateFoundation.render(app, h`
+    <div class="top" id="top">
+      <div class="head" id="head">
+      ${who()}
+      ${S.said ? h`<div class="notice" id="said" data-tone="${S.saidTone}" role="${S.saidTone === "err" ? "alert" : "status"}" data-cf-arrive="fade">
+        <i data-cf-icon="${S.saidTone === "err" ? "circle-alert" : "check"}"></i><span>${S.said}</span>
+        <button class="ib" id="dismiss-said" aria-label="Dismiss" data-tip="${tip("Dismiss", "")}"><i data-cf-icon="x"></i></button></div>` : ""}
+      ${sync()}
+      </div>
+      <div class="sh"><span class="t">Checked out</span><span class="n">${plural(files, "file")}</span>
+        <span class="tipicon" tabindex="0" data-tip="${tip("Checked out", "Files you've told Perforce you're changing, grouped into changelists. Each changelist is submitted as one change, with one description.")}"><i data-cf-icon="info"></i></span>
+        <span class="rule"></span>
+        <button class="sf-button" data-size="compact" data-tone="quiet" id="newcl" ${a({ disabled: !!S.busy })} data-tip="${tip("New changelist", "An empty group to move files into, so they submit separately.", "p4 change -i")}"><i data-cf-icon="plus"></i> Changelist</button></div>
+      <div class="lists" id="lists" data-cf-arrive="rise" data-cf-leave="collapse">${lists().map(group)}</div>
+      ${notCheckedOut()}
+      ${S.log.length ? h`<details class="log" id="log"><summary><i data-cf-icon="terminal"></i> What Starling ran</summary>
+        <ol>${S.log.map((l) => h`<li><span class="muted mono">${l[0]}</span><span class="c" title="${l[1]}">${l[1]}</span><span class="r">${l[2]}</span></li>`)}</ol></details>` : ""}
+    </div>
+    ${S.file || S.change || S.view ? h`<div class="split" id="split" role="separator" aria-orientation="horizontal" aria-label="Resize the diff" tabindex="0"></div>` : ""}
+    ${diffPane()}
+    ${moveMenu()}
+  `);
+}
+
+// ── the hover card ────────────────────────────────────────────────────────
+// The frame may be zoomed (text size) or transformed, so a fixed box's CSS
+// pixels are not the pointer's: measure where left/top 0 lands and how big
+// a CSS pixel is, and place the card in the pointer's own coordinates.
+const tipEl = document.getElementById("tip");
+let tipFor = null, tipTimer = 0;
+function showTip(el, px) {
+  const [t, b, c] = JSON.parse(el.dataset.tip);
+  tipEl.replaceChildren();
+  const add = (cls, text) => { if (!text) return; const d = document.createElement("div"); d.className = cls; d.textContent = text; tipEl.append(d); };
+  add("h", t); add("b", b); add("cmd", c);
+  const r = el.getBoundingClientRect();
+  tipEl.style.left = "0px"; tipEl.style.top = "0px"; tipEl.classList.add("on");
+  const o = tipEl.getBoundingClientRect();
+  const k = o.width / (tipEl.offsetWidth || 1) || 1;
+  const vw = document.documentElement.clientWidth * k, vh = document.documentElement.clientHeight * k;
+  const cx = px != null ? px : r.left + r.width / 2;
+  const x = Math.max(6, Math.min(cx - o.width / 2, vw - o.width - 6));
+  const y = r.bottom + 6 + o.height < vh ? r.bottom + 6 : r.top - o.height - 6;
+  tipEl.style.left = (x - o.left) / k + "px"; tipEl.style.top = (y - o.top) / k + "px";
+}
+function hideTip() { clearTimeout(tipTimer); tipFor = null; tipEl.classList.remove("on"); }
+document.addEventListener("pointerover", (e) => {
+  const el = e.target.closest?.("[data-tip]");
+  if (el === tipFor) return;
+  hideTip();
+  if (!el || S.menu) return;
+  const px = e.clientX; tipFor = el;
+  tipTimer = setTimeout(() => tipFor === el && el.isConnected && showTip(el, px), 350);
+});
+document.addEventListener("focusin", (e) => { const el = e.target.closest?.("[data-tip]"); if (el && e.target.matches(":focus-visible")) { tipFor = el; showTip(el); } });
+document.addEventListener("focusout", hideTip);
+document.addEventListener("pointerdown", hideTip);
+
+// ── what the buttons do ───────────────────────────────────────────────────
+SlateFoundation.on(app, {
+  "click [data-file]": (e, el) => {
+    if (e.target.closest("button")) return;
+    const [list, p] = unkey(el.dataset.file);
+    S.file = { list, p }; S.change = null; S.view = null; S.menu = null; if (S.confirm?.kind === "revert") S.confirm = null;
+    void showDiff(list, p);
+  },
+  "keydown [data-file]": (e, el) => { if ((e.key === "Enter" || e.key === " ") && e.target === el) { e.preventDefault(); el.click(); } },
+  "click [data-pick]": (e, el) => { const id = el.dataset.pick; S.pick = S.pick === id ? null : id; S.confirm = null; render(); },
+  "click [data-toggle]": (e, el) => { S.open[el.dataset.toggle] = !S.open[el.dataset.toggle]; render(); },
+  "input [data-desc]": (e, el) => {
+    const id = el.dataset.desc; const l = listOf(id);
+    const had = !!descOf(l).trim(); S.descs[id] = el.value;
+    if (had !== !!el.value.trim()) render(); else fitDesc(el);
+  },
+  "focusout [data-desc]": (e, el) => {
+    const id = el.dataset.desc; const l = listOf(id);
+    if (id === "default" || S.descs[id] === undefined || S.descs[id] === l.desc || !S.descs[id].trim()) return;
+    const desc = S.descs[id];
+    void act("desc", "p4 change -i (#" + id + ")", "panelSetDesc", { change: id, desc }, () => { delete S.descs[id]; return "Saved the description of #" + id + "."; });
+  },
+  "click #refresh": () => void load(),
+  "click #retry": () => void load(),
+  "click [data-revert]": (e, el) => {
+    const [list, p] = unkey(el.dataset.revert);
+    S.file = { list, p }; S.confirm = { kind: "revert", key: el.dataset.revert };
+    if (list !== "nco" && S.pick !== list) S.open[list] = true;
+    render(); document.querySelector("#confirm [data-cancel]")?.focus();
+  },
+  "click [data-do-revert]": (e, el) => {
+    const [, p] = unkey(el.dataset.doRevert);
+    S.confirm = null; S.file = null; S.diff = null;
+    void act("revert", "p4 revert " + p, "panelRevert", { path: p }, () => "Reverted " + base(p) + ".");
+  },
+  "click [data-cancel]": () => { S.confirm = null; render(); },
+  "click [data-checkout]": (e, el) => {
+    const [, p] = unkey(el.dataset.checkout);
+    S.open.default = true;
+    void act("checkout", "p4 reconcile " + p, "panelCheckout", { paths: [p] }, () => "Checked out " + base(p) + " into the default changelist.");
+  },
+  "click #checkout-all": () => {
+    const go = (D.nco ?? []).filter((f) => !f.lockedBy).map((f) => f.p);
+    S.open.default = true;
+    void act("checkout", "p4 reconcile (" + plural(go.length, "file") + ")", "panelCheckout", { paths: go }, (r) => "Checked out " + plural(r.opened, "file") + ".");
+  },
+  "click [data-move]": (e, el) => {
+    const r = el.getBoundingClientRect();
+    S.menu = { key: el.dataset.move, x: Math.max(6, Math.min(r.right - 230, innerWidth - 236)), y: r.bottom + 4 };
+    hideTip(); render(); document.querySelector("#menu button")?.focus();
+  },
+  "click [data-moveto]": async (e, el) => {
+    const [, p] = unkey(S.menu.key);
+    let to = el.dataset.moveto;
+    S.menu = null;
+    if (to === "new") {
+      try { to = String((await call("panelNewChange", { desc: "New changelist" })).change); logCmd("p4 change -i", "made #" + to); }
+      catch (err) { say(String(err?.message ?? err), "err"); render(); return; }
+    }
+    S.open[to] = true; S.file = { list: to, p };
+    void act("move", "p4 reopen -c " + to + " " + p, "panelReopen", { path: p, change: to }, () => "Moved " + base(p) + " to " + clName(to) + ".");
+  },
+  "click #newcl": () => void act("new", "p4 change -i", "panelNewChange", { desc: "New changelist" }, (r) => {
+    S.pick = String(r.change);
+    setTimeout(() => { const t = document.getElementById("desc-" + r.change); t?.focus(); t?.select(); }, 50);
+    return "Made #" + r.change + ". Describe it, then move files into it.";
+  }),
+  "click [data-ask-submit]": (e, el) => { S.confirm = { kind: "submit", list: el.dataset.askSubmit }; render(); },
+  "click [data-do-submit]": (e, el) => {
+    const id = el.dataset.doSubmit; const l = listOf(id); const desc = descOf(l);
+    void act("submit", id === "default" ? "p4 submit -d …" : "p4 submit -c " + id, "panelSubmit", { change: id, desc }, (r) => {
+      S.confirm = null; S.pick = null; delete S.descs[id];
+      if (S.file?.list === id) { S.file = null; S.diff = null; }
+      return "Submitted " + plural(l.files.length, "file") + " as @" + r.change + ".";
+    }, 600000);
+  },
+  "click #sync": () => void act("sync", "p4 sync //" + D.who.client + "/...", "panelSync", {}, (r) =>
+    "Got " + plural(r.files, "file") + "." + (r.resolve.length ? " " + plural(r.resolve.length, "file") + " needs resolving: pick it to merge." : ""), 600000),
+  "click [data-resolve]": (e, el) => {
+    const p = el.dataset.resolve;
+    void act("resolve", "p4 resolve -am " + p, "panelResolve", { path: p }, (r) => {
+      if (r.conflict) { S.conflict[p] = true; return base(p) + " has a real conflict. Open it in your merge tool."; }
+      delete S.conflict[p]; return "Merged " + base(p) + ". It's ready to submit.";
+    });
+  },
+  "click [data-mergetool]": (e, el) => {
+    const p = el.dataset.mergetool;
+    void act("merge", "p4merge " + base(p) + ", then p4 resolve -ay", "panelMergeTool", { path: p }, (r) => {
+      if (!r.merged) return "The merge tool closed without saving, so nothing was accepted.";
+      delete S.conflict[p]; return "Accepted your merge of " + base(p) + ".";
+    }, 600000);
+  },
+  "click #closepane": () => { S.file = null; S.diff = null; S.change = null; S.view = null; render(); },
+  "click #paneback": () => { S.change = null; render(); },
+  "click #dismiss-said": () => { say(""); render(); },
+  "click [data-view]": (e, el) => { void showView(el.dataset.view); },
+  "click [data-stream]": (e, el) => { void showView("stream", { stream: el.dataset.stream }); },
+  "click [data-reread]": (e, el) => { const input = S.view?.input; S.view = null; void showView(el.dataset.reread, input); },
+  "click [data-change]": (e, el) => { void showChange(Number(el.dataset.change)); },
+  "click .tick": (e, el) => { S.view = null; void showChange(Number(el.dataset.cl)); },
+  "click #openfile": (e, el) => { slate.openFile(el.dataset.path).catch((err) => { say("Couldn't open it: " + String(err?.message ?? err), "err"); render(); }); },
+});
+
+// strip hover
+app.addEventListener("pointermove", (e) => {
+  const t = e.target.closest?.(".tick"); const v = t ? +t.dataset.cl : null;
+  if (v !== S.hoverCl) { S.hoverCl = v; render(); }
+});
+// the split between the list and the diff
+let drag = null;
+app.addEventListener("pointerdown", (e) => {
+  const sp = e.target.closest?.("#split"); if (!sp) return;
+  drag = { y: e.clientY, h: S.paneH }; sp.setPointerCapture(e.pointerId); sp.classList.add("drag");
+});
+app.addEventListener("pointermove", (e) => {
+  if (!drag) return;
+  S.paneH = Math.max(90, Math.min(innerHeight - 200, drag.h - (e.clientY - drag.y)));
+  const p = document.getElementById("pane"); p.style.height = p.style.flexBasis = S.paneH + "px";
+});
+app.addEventListener("pointerup", () => { if (drag) { drag = null; document.getElementById("split")?.classList.remove("drag"); } });
+app.addEventListener("keydown", (e) => {
+  if (e.target.id !== "split" || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
+  e.preventDefault(); S.paneH = Math.max(90, Math.min(innerHeight - 200, S.paneH + (e.key === "ArrowUp" ? 24 : -24))); render();
+});
+document.addEventListener("click", (e) => { if (S.menu && !e.target.closest("#menu") && !e.target.closest("[data-move]")) { S.menu = null; render(); } });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && (S.menu || S.confirm)) { S.menu = null; S.confirm = null; hideTip(); render(); } });
+
+// Read again when the panel comes back into view, and every minute while it
+// is showing; never while a write is running.
+document.addEventListener("visibilitychange", () => { if (!document.hidden && !S.busy) void load(true); });
+// Starling stops this program when the project is bound to another workspace.
+// Read again at once (which starts it with the new binding) rather than at
+// the next minute's read.
+slate.on("backend-state", ({ state }) => {
+  if (state === "exited" && !document.hidden && !S.busy && S.phase === "ready") setTimeout(() => void load(true), 300);
+});
+setInterval(() => { if (!document.hidden && !S.busy && S.phase === "ready") void load(true); }, 60000);
+
+render();
+void load();
+</script>
+</body>
+</html>

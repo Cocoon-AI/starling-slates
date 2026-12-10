@@ -1,0 +1,30 @@
+{
+  "id": "starling.subversion",
+  "version": "1.0.0",
+  "apiVersion": 24,
+  "name": "Subversion",
+  "description": "Subversion as a project's source control: status in the Explorer, needs-lock files locked before an edit, and a revision panel",
+  "icon": "ph:clock-counter-clockwise",
+  "files": [
+    "backend.mjs"
+  ],
+  "backend": {
+    "entry": "backend.mjs",
+    "runtime": "node"
+  },
+  "provides": {
+    "scm": {
+      "protocol": 1,
+      "checkoutRequired": false,
+      "changeRef": {
+        "label": "Revision",
+        "prefixes": [
+          "r"
+        ]
+      },
+      "markers": [
+        ".svn"
+      ]
+    }
+  }
+}

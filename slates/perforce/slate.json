@@ -1,0 +1,36 @@
+{
+  "id": "starling.perforce",
+  "version": "1.0.0",
+  "apiVersion": 24,
+  "name": "Perforce",
+  "description": "Perforce as a project's source control: status in the Explorer, files opened for edit as they change, and a changelist panel",
+  "icon": "ph:warehouse",
+  "files": [
+    "backend.mjs"
+  ],
+  "backend": {
+    "entry": "backend.mjs",
+    "runtime": "node"
+  },
+  "provides": {
+    "scm": {
+      "protocol": 1,
+      "checkoutRequired": true,
+      "changeRef": {
+        "label": "Changelist",
+        "prefixes": [
+          "CL",
+          "Changelist",
+          "changelist"
+        ]
+      },
+      "branchRef": {
+        "label": "Stream",
+        "form": "depot"
+      },
+      "markers": [
+        ".p4config"
+      ]
+    }
+  }
+}

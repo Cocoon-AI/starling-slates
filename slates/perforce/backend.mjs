@@ -93,6 +93,13 @@ const OTHERS = Array.from({ length: 10 }, (_, i) => `otherOpen${i}`).join(",");
 
 const norm = (p) => path.resolve(p).replace(/\\/g, "/").toLowerCase();
 
+// p4 reads @ # % * in a file argument as revision or wildcard syntax, so a
+// file named `icon@2x.png` has to be written `icon%402x.png` (append `...`
+// after escaping, never before). `reconcile` is the exception: it refuses
+// such a name unless given `-f`, and then takes the path as typed. p4 prints
+// a local path (`clientFile`) as typed too; only depot paths come escaped.
+const esc = (p) => p.replace(/%/g, "%25").replace(/@/g, "%40").replace(/#/g, "%23").replace(/\*/g, "%2A");
+
 // ── ops ────────────────────────────────────────────────────────────────────
 
 async function detect({ root, settings = {} }) {
@@ -130,6 +137,23 @@ async function detect({ root, settings = {} }) {
 // a file stays listed here until a reconcile stops reporting it (opened,
 // reverted or submitted).
 const dirty = new Map();
+
+const FSTAT_FIELDS = `depotFile,clientFile,haveRev,headRev,headAction,headType,action,change,type,movedFile,ourLock,otherLock,unresolved,otherOpen,${OTHERS}`;
+const WHOLE_EVERY = 60_000;
+const wholeCache = new Map(); // root → { at, rows, have }
+
+/** Every file under `root` with its revisions, and the newest change it has. */
+async function wholeTree(root, under, run, force) {
+  const had = wholeCache.get(root);
+  if (had && !force && Date.now() - had.at < WHOLE_EVERY) return had;
+  const [fstat, have] = await Promise.all([
+    run(["fstat", "-T", FSTAT_FIELDS, under]),
+    run(["changes", "-m1", `${under}#have`]),
+  ]);
+  const next = { at: Date.now(), rows: fstat.rows, have };
+  wholeCache.set(root, next);
+  return next;
+}
 
 function found(client, clientRoot, stream, info) {
   return {
@@ -171,12 +195,25 @@ async function snapshot({ root, settings = {}, scan = false, touched = [] }) {
   // not exist; only a real one has been accessed.
   if (!spec.Access) throw fail({ code: "no-workspace", message: `Perforce client ${cl} does not exist` });
   // Everything is scoped to `root`, which may be a folder inside the client.
-  const under = path.join(root, "...");
-  const [changelists, fstat, have] = await Promise.all([
+  const under = path.join(esc(root), "...");
+  // Your own opened files are read every time, which is cheap. Every file's
+  // have and head revisions, and other people's opens, mean a pass over the
+  // whole tree on the server, so that is read at most once a minute (or on
+  // a scan), and an opened file's fresh row replaces its row from that pass.
+  const [changelists, opened, whole] = await Promise.all([
     run(["changes", "-s", "pending", "-c", cl]),
-    run(["fstat", "-T", `depotFile,clientFile,haveRev,headRev,headAction,headType,action,change,type,movedFile,ourLock,otherLock,unresolved,otherOpen,${OTHERS}`, under]),
-    run(["changes", "-m1", `${under}#have`]),
+    run(["fstat", "-Ro", "-T", FSTAT_FIELDS, under]),
+    wholeTree(root, under, run, scan),
   ]);
+  const fresh = new Map(opened.rows.filter((f) => f.depotFile).map((f) => [f.depotFile, f]));
+  const fstat = { rows: [...fresh.values()] };
+  for (const f of whole.rows) {
+    if (!f.depotFile || fresh.has(f.depotFile)) continue;
+    // Opened a minute ago and not now: reverted or submitted since.
+    const { action, change, type, movedFile, ourLock, unresolved, ...rest } = f;
+    fstat.rows.push(rest);
+  }
+  const have = whole.have;
   // A whole-workspace scan stalls an agent's own p4 commands for as long as
   // it runs, so the host asks for one only when the copy is idle.
   // Otherwise only the files known or seen to have changed, which costs
@@ -187,10 +224,13 @@ async function snapshot({ root, settings = {}, scan = false, touched = [] }) {
     if (c) throw fail(c);
     return r;
   };
+  // What this reconcile answers for: a path another read adds while it runs
+  // stays pending for the next one.
+  const asked = [...pending];
   const rec = scan
-    ? await run(["reconcile", "-n", "-e", "-a", "-d", under])
-    : pending.size
-      ? await runList(["reconcile", "-n", "-e", "-a", "-d"], [...pending].map((r) => path.join(root, r)))
+    ? await run(["reconcile", "-n", "-f", "-e", "-a", "-d", path.join(root, "...")])
+    : asked.length
+      ? await runList(["reconcile", "-n", "-f", "-e", "-a", "-d"], asked.map((r) => path.join(root, r)))
       : null;
 
   const groups = [{ id: "cl:default", title: "Default changelist" }];
@@ -261,7 +301,7 @@ async function snapshot({ root, settings = {}, scan = false, touched = [] }) {
     }
   }
   if (rec) {
-    pending.clear();
+    for (const p of asked) pending.delete(p);
     for (const r of rec.rows) {
       const p = rel(r.clientFile);
       if (!p) continue;
@@ -348,16 +388,26 @@ async function prepareEdit({ root, settings = {}, op, paths, to }) {
     return r;
   };
   // A folder stands for everything under it.
-  const spec = (rel) => {
+  const spec = (rel, typed = false) => {
     const abs = path.join(root, rel);
+    const e = typed ? abs : esc(abs);
     let dir = false;
     try { dir = fs.statSync(abs).isDirectory(); } catch {}
-    return dir ? path.join(abs, "...") : abs;
+    return dir ? path.join(e, "...") : e;
+  };
+  // Is this p4-printed file the one at `rel`, or under it when it is a folder?
+  const isAt = (cf, rel) => {
+    const f = norm(cf), mine = norm(path.join(root, rel));
+    return f === mine || f.startsWith(mine + "/");
   };
   const out = { opened: [], refused: [], unversioned: [] };
+  // The messages that name this file: its name as a whole path segment, as
+  // typed or as p4 escapes it, so `a.txt` does not claim `data.txt`'s.
   const about = (lines, rel) => {
-    const name = path.basename(rel).toLowerCase();
-    return lines.filter((m) => m.toLowerCase().includes(name));
+    const name = path.basename(rel);
+    const alt = [name, esc(name)].map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+    const re = new RegExp(`(^|[\\\\/])(${alt})($|[\\s#\\\\/])`, "i");
+    return lines.filter((m) => re.test(m));
   };
   const NOT_VERSIONED = /file\(s\) not on client|no such file|not in client view|file\(s\) not opened on this client/i;
 
@@ -365,8 +415,10 @@ async function prepareEdit({ root, settings = {}, op, paths, to }) {
     const r = await run(["edit"], paths.map(spec));
     for (const rel of paths) {
       const lines = about(r.lines, rel);
-      const done = r.rows.some((x) => x.clientFile && norm(x.clientFile).startsWith(norm(path.join(root, rel))) && /^(edit|add)$/.test(x.action))
-        || lines.some((m) => /currently opened for (edit|add|move\/add|branch|integrate)/i.test(m));
+      const done = r.rows.some((x) => x.clientFile && isAt(x.clientFile, rel) && /^(edit|add)$/.test(x.action))
+        // "currently opened for edit", or "can't edit (already opened for add)"
+        // for a file created since the last submit and saved again.
+        || lines.some((m) => /(currently|already) opened for (edit|add|move\/add|branch|integrate)/i.test(m));
       if (done) out.opened.push(rel);
       else if (lines.length && lines.every((m) => NOT_VERSIONED.test(m))) out.unversioned.push(rel);
       else out.refused.push({ path: rel, reason: (lines[0] || r.err || "Perforce did not open it").slice(0, 300) });
@@ -377,10 +429,9 @@ async function prepareEdit({ root, settings = {}, op, paths, to }) {
   if (op === "add") {
     // After the host created the files. Ignored or already tracked files
     // are not opened, and that is not an error.
-    const r = await run(["reconcile", "-a"], paths.map(spec));
+    const r = await run(["reconcile", "-f", "-a"], paths.map((rel) => spec(rel, true)));
     for (const rel of paths) {
-      const mine = norm(path.join(root, rel));
-      const added = r.rows.some((x) => x.clientFile && (norm(x.clientFile) === mine || norm(x.clientFile).startsWith(mine + "/")) && x.action === "add");
+      const added = r.rows.some((x) => x.clientFile && isAt(x.clientFile, rel) && x.action === "add");
       (added ? out.opened : out.unversioned).push(rel);
     }
     return out;
@@ -413,7 +464,7 @@ async function prepareEdit({ root, settings = {}, op, paths, to }) {
     }
     const rel = paths[0];
     const from = spec(rel);
-    const dest = from.endsWith("...") ? path.join(root, to, "...") : path.join(root, to);
+    const dest = from.endsWith("...") ? path.join(esc(path.join(root, to)), "...") : esc(path.join(root, to));
     const e = await run(["edit", from]);
     const opened = e.rows.some((x) => x.clientFile && /^(edit|add)$/.test(x.action))
       || e.lines.some((m) => /(currently|already) opened for (edit|add|move\/add)/i.test(m));
@@ -453,7 +504,7 @@ async function prepareEdit({ root, settings = {}, op, paths, to }) {
     // The source is still on disk (the rename failed), so it says whether
     // this was a folder.
     const from = spec(rel);
-    const dest = from.endsWith("...") ? path.join(root, to, "...") : path.join(root, to);
+    const dest = from.endsWith("...") ? path.join(esc(path.join(root, to)), "...") : esc(path.join(root, to));
     const m = await run(["move", "-k", dest, from]);
     if (m.rows.some((x) => x.clientFile)) out.opened.push(rel);
     else out.refused.push({ path: rel, reason: (m.lines[0] || m.err || "Perforce did not take the move back").slice(0, 300) });
@@ -532,11 +583,13 @@ async function bound() {
     if (!r || r.startsWith("..") || path.isAbsolute(r)) throw Object.assign(new Error("outside the project"), { code: "failed" });
     return a;
   };
+  // The same file as a p4 argument.
+  const arg = (rel) => esc(abs(rel));
   const rel = (cf) => {
     const r = cf ? path.relative(root, cf).replace(/\\/g, "/") : "";
     return !r || r.startsWith("../") || path.isAbsolute(r) ? null : r;
   };
-  return { root, client, o, run, abs, rel };
+  return { root, client, o, run, abs, arg, rel };
 }
 
 const changeArg = (c) => (c === "default" ? "default" : String(Number(c)));
@@ -570,14 +623,17 @@ async function panelState() {
   const exclusive = (f) => /\+\w*l/.test(String(f.type ?? f.headType ?? ""));
   const others = (f) => Object.keys(f).filter((k) => /^otherOpen\d+$/.test(k)).map((k) => String(f[k]));
   const byDepot = new Map(opened.rows.map((f) => [f.depotFile, f]));
-  const lists = [{ id: "default", num: null, desc: "", files: [] }];
-  for (const c of pending.rows) lists.push({ id: String(c.change), num: Number(c.change), desc: firstLine(c.desc), files: [] });
+  // `outside`: files open in the list but outside this project's folder (it
+  // can be a folder inside the client). The panel doesn't list them, but a
+  // submit sends them, so the confirm has to say so.
+  const lists = [{ id: "default", num: null, desc: "", files: [], outside: 0 }];
+  for (const c of pending.rows) lists.push({ id: String(c.change), num: Number(c.change), desc: firstLine(c.desc), files: [], outside: 0 });
   const listOf = (ch) => lists.find((l) => l.id === (ch === "default" ? "default" : String(ch))) ?? lists[0];
   const staleFiles = [];
   for (const f of opened.rows) {
     if (!f.depotFile || f.action === "move/delete") continue;
     const p = rel(f.clientFile);
-    if (!p) continue;
+    if (!p) { listOf(f.change).outside++; continue; }
     const a = f.action === "move/add" ? "move" : f.action === "delete" ? "delete" : /^(add|branch|import)$/.test(f.action) ? "add" : "edit";
     const row = { p, a };
     const haveRev = Number(f.haveRev ?? 0), headRev = Number(f.headRev ?? 0);
@@ -642,9 +698,9 @@ function parseDiff(text, cap = 1500) {
 }
 
 async function panelDiff({ path: p }) {
-  const { o, run, abs } = await bound();
+  const { o, run, abs, arg } = await bound();
   const file = abs(p);
-  const st = (await run(["fstat", "-Ol", "-T", "action,type,headType,haveRev,fileSize", file])).rows[0] ?? {};
+  const st = (await run(["fstat", "-Ol", "-T", "action,type,headType,haveRev,fileSize", arg(p)])).rows[0] ?? {};
   let size = null;
   try { size = fs.statSync(file).size; } catch {}
   if (/binary|apple|resource/.test(String(st.type ?? st.headType ?? ""))) {
@@ -659,7 +715,7 @@ async function panelDiff({ path: p }) {
   }
   // Opened files diff against the revision they came from; a file changed
   // without being checked out is diffed the same way, forced.
-  const r = await p4(["diff", "-du3", ...(st.action ? [] : ["-f"]), file], o, { raw: true });
+  const r = await p4(["diff", "-du3", ...(st.action ? [] : ["-f"]), arg(p)], o, { raw: true });
   const c = classify(r);
   if (c) throw fail(c);
   const lines = parseDiff(r.text ?? "");
@@ -763,13 +819,13 @@ async function panelCheckout({ paths }) {
   const { run, abs } = await bound();
   if (!Array.isArray(paths) || !paths.length || paths.length > 200) throw Object.assign(new Error("between 1 and 200 files"), { code: "failed" });
   // `reconcile` opens each file for what happened to it: edit, add or delete.
-  const r = await run(["reconcile", "-e", "-a", "-d"], { input: paths.map(abs).join("\n") + "\n" });
+  const r = await run(["reconcile", "-f", "-e", "-a", "-d"], { input: paths.map(abs).join("\n") + "\n" });
   return { opened: r.rows.filter((x) => x.clientFile).length, said: said(r) };
 }
 
 async function panelReopen({ path: p, change }) {
-  const { run, abs } = await bound();
-  const r = await run(["reopen", "-c", changeArg(change), abs(p)]);
+  const { run, arg } = await bound();
+  const r = await run(["reopen", "-c", changeArg(change), arg(p)]);
   if (!r.rows.some((x) => x.depotFile)) throw Object.assign(new Error(said(r) || "Perforce did not move it"), { code: "failed" });
   return { said: said(r) };
 }
@@ -811,19 +867,21 @@ async function pipe(args, input) {
   const { root, client } = await bound();
   return new Promise((resolve) => {
     const env = { ...process.env, PWD: root, P4CLIENT: client };
-    const child = spawn("p4", [...args], { cwd: root, env, windowsHide: true });
+    const child = spawn("p4", ["-vnet.maxwait=60", ...args], { cwd: root, env, windowsHide: true });
     let out = "";
+    // A server that accepts the connection and then hangs: stop it.
+    const timer = setTimeout(() => { out += "\np4 did not answer in 90 seconds"; child.kill(); }, 90000);
     child.stdout.setEncoding("utf8").on("data", (d) => (out += d));
     child.stderr.setEncoding("utf8").on("data", (d) => (out += d));
-    child.on("error", (e) => resolve(String(e.message)));
-    child.on("close", () => resolve(out));
+    child.on("error", (e) => { clearTimeout(timer); resolve(String(e.message)); });
+    child.on("close", () => { clearTimeout(timer); resolve(out); });
     child.stdin.end(input);
   });
 }
 
 async function panelRevert({ path: p }) {
-  const { run, abs } = await bound();
-  const r = await run(["revert", abs(p)]);
+  const { run, arg } = await bound();
+  const r = await run(["revert", arg(p)]);
   if (!r.rows.some((x) => x.depotFile)) throw Object.assign(new Error(said(r) || "Perforce did not revert it"), { code: "failed" });
   return { said: said(r) };
 }
@@ -831,14 +889,15 @@ async function panelRevert({ path: p }) {
 async function panelSync() {
   const { client, run, rel } = await bound();
   const r = await run(["sync", `//${client}/...`], { maxwait: 600 });
+  wholeCache.clear();
   const got = r.rows.filter((x) => x.depotFile).length;
   const u = await run(["fstat", "-Ru", "-Ro", "-T", "clientFile", `//${client}/...`]);
   return { files: got, resolve: u.rows.map((x) => rel(x.clientFile)).filter(Boolean), said: got ? "" : said(r) };
 }
 
 async function panelResolve({ path: p }) {
-  const { run, abs } = await bound();
-  const file = abs(p);
+  const { run, arg } = await bound();
+  const file = arg(p);
   await run(["resolve", "-am", file]);
   const left = (await run(["fstat", "-Ru", "-T", "clientFile", file])).rows.length > 0;
   return { merged: !left, conflict: left };
@@ -849,25 +908,33 @@ async function panelResolve({ path: p }) {
 // saved, the panel accepts it (`resolve -ay`, the workspace file now being
 // the merge). Nothing is accepted if the tool is closed without saving.
 async function panelMergeTool({ path: p }) {
-  const { run, abs, o } = await bound();
+  const { run, abs, arg, o } = await bound();
   const file = abs(p);
-  const pre = (await run(["resolve", "-n", file])).rows.find((x) => x.clientFile || x.fromFile) ?? {};
+  const pre = (await run(["resolve", "-n", arg(p)])).rows.find((x) => x.clientFile || x.fromFile) ?? {};
   if (!pre.fromFile) throw Object.assign(new Error("Nothing to resolve in this file"), { code: "failed" });
-  const dir = fs.mkdtempSync(path.join(context.slate?.dataDir ?? process.cwd(), "merge-"));
+  // Never the package's own folder: a file left there changes its digest.
+  const dataDir = context.slate?.dataDir;
+  if (!dataDir) throw Object.assign(new Error("This program has no data folder for the merge"), { code: "failed" });
+  fs.mkdirSync(dataDir, { recursive: true });
+  const dir = fs.mkdtempSync(path.join(dataDir, "merge-"));
   const base = path.join(dir, "base"), theirs = path.join(dir, "theirs");
-  await run(["print", "-q", "-o", base, `${pre.baseFile ?? pre.fromFile}#${pre.baseRev ?? pre.startFromRev}`]);
-  await run(["print", "-q", "-o", theirs, `${pre.fromFile}#${pre.endFromRev}`]);
-  const before = fs.statSync(file).mtimeMs;
   const tool = process.env.P4MERGE || "p4merge";
-  const code = await new Promise((resolve) => {
-    const child = spawn(tool, [base, theirs, file, file], { cwd: o.cwd, windowsHide: false });
-    child.on("error", () => resolve(-1));
-    child.on("close", (c) => resolve(c));
-  });
-  fs.rmSync(dir, { recursive: true, force: true });
+  let code, before;
+  try {
+    await run(["print", "-q", "-o", base, `${pre.baseFile ?? pre.fromFile}#${pre.baseRev ?? pre.startFromRev}`]);
+    await run(["print", "-q", "-o", theirs, `${pre.fromFile}#${pre.endFromRev}`]);
+    before = fs.statSync(file).mtimeMs;
+    code = await new Promise((resolve) => {
+      const child = spawn(tool, [base, theirs, file, file], { cwd: o.cwd, windowsHide: false });
+      child.on("error", () => resolve(-1));
+      child.on("close", (c) => resolve(c));
+    });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
   if (code === -1) throw Object.assign(new Error(`Could not start ${tool}. Install P4Merge, or set P4MERGE to your merge tool.`), { code: "tool-missing" });
   if (fs.statSync(file).mtimeMs === before) return { merged: false };
-  await run(["resolve", "-ay", file]);
+  await run(["resolve", "-ay", arg(p)]);
   return { merged: true };
 }
 
@@ -878,6 +945,7 @@ async function panelSubmit({ change, desc }) {
   const r = change === "default"
     ? await run(["submit", "-d", text], { maxwait: 600 })
     : (await panelSetDesc({ change, desc: text }), await run(["submit", "-c", changeArg(change)], { maxwait: 600 }));
+  wholeCache.clear();
   const done = r.rows.find((x) => x.submittedChange);
   if (!done) throw Object.assign(new Error(said(r) || "Perforce did not submit it"), { code: "failed" });
   return { change: Number(done.submittedChange) };
@@ -912,7 +980,10 @@ process.stdin.on("data", (c) => {
   while ((i = buf.indexOf("\n")) >= 0) {
     const line = buf.slice(0, i);
     buf = buf.slice(i + 1);
-    if (line.trim()) void handle(JSON.parse(line));
+    if (!line.trim()) continue;
+    let msg;
+    try { msg = JSON.parse(line); } catch { console.error("not a protocol line:", line.slice(0, 200)); continue; }
+    void handle(msg);
   }
 });
 process.stdin.on("end", () => process.exit(0));

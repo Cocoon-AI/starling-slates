@@ -79,6 +79,11 @@ const text = (xml, name) => { const m = xml.match(new RegExp(`<${name}>([\\s\\S]
 const blocks = (xml, name) => [...xml.matchAll(new RegExp(`<${name}\\b([^>]*)>([\\s\\S]*?)</${name}>`, "g"))].map((m) => ({ head: m[1], body: m[2] }));
 
 const slash = (p) => p.replace(/\\/g, "/");
+// A working-copy path as an svn target. svn reads a name's last `@` as a peg
+// revision (`icon@2x.png`), so a trailing `@` ends it; `--` keeps a name
+// that starts with `-` from reading as an option. `svn diff` takes neither
+// peg nor trailing `@` and gets the bare name after `--`.
+const target = (p) => p + "@";
 // `svn status .` from the root prints paths relative to it.
 const relOf = (p) => { const r = slash(p).replace(/^\.\/?/, ""); return r && !r.startsWith("../") && !path.isAbsolute(r) ? r : null; };
 
@@ -166,8 +171,22 @@ async function readRemote(root, force) {
   return next;
 }
 
-async function needsLock(root) {
-  const out = await run(["propget", "svn:needs-lock", "-R", "--xml", "."], root);
+// Which files carry svn:needs-lock. Asking about the whole copy walks every
+// file, so a snapshot reads that at most once a minute (or on a scan);
+// prepareEdit asks only about the files being saved. `-R` on a file is what
+// keeps a file without the property from being an error.
+const lockProps = new Map(); // root → { at, set }
+
+async function needsLockAll(root, force) {
+  const had = lockProps.get(root);
+  if (had && !force && Date.now() - had.at < REMOTE_EVERY) return had.set;
+  const set = await needsLock(root, ["."]);
+  lockProps.set(root, { at: Date.now(), set });
+  return set;
+}
+
+async function needsLock(root, targets) {
+  const out = await run(["propget", "svn:needs-lock", "-R", "--xml", "--", ...targets], root);
   // propget names each file by its absolute path.
   return new Set(blocks(out, "target").map((t) => relOf(path.relative(root, attr(t.head, "path") ?? ""))).filter(Boolean));
 }
@@ -188,7 +207,7 @@ async function snapshot({ root, scan = false }) {
   const [wc, xml, locked] = await Promise.all([
     info(root),
     run(["status", "--xml", "."], root),
-    needsLock(root),
+    needsLockAll(root, scan),
   ]);
   const srv = await readRemote(root, scan);
 
@@ -277,11 +296,11 @@ async function prepareEdit({ root, op, paths }) {
   if (!Array.isArray(paths) || paths.length === 0 || paths.length > 50) {
     throw Object.assign(new Error("prepareEdit: between 1 and 50 paths"), { code: "failed" });
   }
-  const locked = await needsLock(root);
+  const locked = await needsLock(root, paths.map((rel) => target(path.join(root, rel))));
   const out = { opened: [], refused: [], unversioned: [] };
   const toLock = [];
   for (const rel of paths) {
-    const st = await svn(["status", "--xml", "-v", "--depth", "empty", rel], root);
+    const st = await svn(["status", "--xml", "-v", "--depth", "empty", "--", target(rel)], root);
     const c = classify(st);
     if (c) throw fail(c);
     const ws = blocks(st.out, "wc-status")[0];
@@ -292,7 +311,7 @@ async function prepareEdit({ root, op, paths }) {
     else out.opened.push(rel); // nothing to do: it is writable already
   }
   for (const rel of toLock) {
-    const r = await svn(["lock", "-m", "Locked from Starling to edit", rel], root, { killMs: 20000 });
+    const r = await svn(["lock", "-m", "Locked from Starling to edit", "--", target(rel)], root, { killMs: 20000 });
     const c = classify(r);
     if (c && c.code !== "failed") throw fail(c);
     const said = (r.err || r.out).trim();
@@ -378,11 +397,11 @@ async function panelDiff({ path: p }) {
   if (!r || r.startsWith("..") || path.isAbsolute(r)) throw Object.assign(new Error("outside the project"), { code: "failed" });
   let isFile = false;
   try { isFile = fs.statSync(abs).isFile(); } catch {}
-  const out = await run(["diff", "--internal-diff", "-x", "-U3", r], root);
+  const out = await run(["diff", "--internal-diff", "-x", "-U3", "--", r], root);
   if (/Cannot display: file marked as a binary type/.test(out)) return { binary: true };
   const lines = parseDiff(out);
   if (!lines.length && isFile) {
-    const st = await run(["status", "--xml", "--depth", "empty", r], root);
+    const st = await run(["status", "--xml", "--depth", "empty", "--", target(r)], root);
     if (attr(blocks(st, "wc-status")[0]?.head ?? "", "item") === "unversioned") {
       const textOf = fs.readFileSync(abs, "utf8").split(/\r?\n/).slice(0, 1500);
       return { lines: ["@@ not under version control @@", ...textOf.map((x, i) => ({ o: null, n: i + 1, t: "+", x }))] };
@@ -430,7 +449,10 @@ process.stdin.on("data", (c) => {
   while ((i = buf.indexOf("\n")) >= 0) {
     const line = buf.slice(0, i);
     buf = buf.slice(i + 1);
-    if (line.trim()) void handle(JSON.parse(line));
+    if (!line.trim()) continue;
+    let msg;
+    try { msg = JSON.parse(line); } catch { console.error("not a protocol line:", line.slice(0, 200)); continue; }
+    void handle(msg);
   }
 });
 process.stdin.on("end", () => process.exit(0));

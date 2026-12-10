@@ -247,7 +247,9 @@ const clName = (id) => (id === "default" ? "the default changelist" : "#" + id);
 const descOf = (l) => S.descs[l.id] ?? l.desc;
 function bytes(n) { return n == null ? "?" : n < 1024 ? n + " B" : n < 1048576 ? (n / 1024).toFixed(1) + " KB" : (n / 1048576).toFixed(1) + " MB"; }
 function logCmd(c, r) { S.log.unshift([now(), c, r]); S.log = S.log.slice(0, 12); }
-const tip = (t, b = "", c = "") => [t, b, c].join("|");
+const tip = (t, b = "", c = "") => JSON.stringify([t, b, c]);
+// A file's key is `<list>|<path>`; a path may hold a `|` itself.
+const unkey = (k) => { const i = k.indexOf("|"); return [k.slice(0, i), k.slice(i + 1)]; };
 
 // ── talking to the program ────────────────────────────────────────────────
 async function call(op, input = {}, timeoutMs) {
@@ -490,7 +492,7 @@ function group(l) {
 }
 
 function submitBox(l, stale) {
-  const n = l.files.length;
+  const n = l.files.length, out = l.outside ?? 0;
   const d = descOf(l);
   const conf = S.confirm?.kind === "submit" && S.confirm.list === l.id;
   const blocked = !n || !!stale.length || !d.trim() || !!S.busy;
@@ -500,7 +502,7 @@ function submitBox(l, stale) {
   return h`<div class="sbox">
     <textarea class="sf-input" id="${"desc-" + l.id}" data-desc="${l.id}" aria-label="Changelist description" placeholder="What this change does, for whoever gets it next">${d}</textarea>
     ${why ? h`<div class="why"><i data-cf-icon="${stale.length ? "triangle-alert" : "info"}"></i><span>${why}</span></div>` : ""}
-    ${conf ? h`<div class="confirm go"><div><b>Submit ${plural(n, "file")} to ${stream()}?</b> Everyone who gets latest receives ${n === 1 ? "it" : "them"}. Only another submit can undo it.</div>
+    ${conf ? h`<div class="confirm go"><div><b>Submit ${plural(n + out, "file")} to ${stream()}?</b> ${out ? plural(out, "file") + " of them " + (out === 1 ? "is" : "are") + " outside this project's folder, so this panel doesn't list " + (out === 1 ? "it" : "them") + ". " : ""}Everyone who gets latest receives ${n + out === 1 ? "it" : "them"}. Only another submit can undo it.</div>
         <div class="cmd">${l.id === "default" ? "p4 submit -d …" : "p4 submit -c " + l.num}</div>
         <div class="btns"><button class="sf-button" data-size="compact" data-cancel>Back</button><button class="sf-button" data-size="compact" data-tone="primary" data-person-gesture data-do-submit="${l.id}" ${a({ disabled: !!S.busy })}>${S.busy === "submit" ? "Submitting…" : "Submit"}</button></div></div>`
       : h`<div class="btns">
@@ -634,7 +636,7 @@ function diffView(lines) {
 
 function moveMenu() {
   if (!S.menu) return "";
-  const [from, p] = S.menu.key.split("|");
+  const [from, p] = unkey(S.menu.key);
   return h`<div class="menu" id="menu" role="menu" style="${"top:" + S.menu.y + "px;left:" + S.menu.x + "px"}">
     <div class="mh">Move ${base(p)} to</div>
     ${lists().filter((l) => l.id !== from).map((l) => h`<button role="menuitem" data-moveto="${l.id}"><span class="num">${l.num ? "#" + l.num : "default"}</span>${descOf(l).split("\n")[0] || "No description yet"}</button>`)}
@@ -702,7 +704,7 @@ function paint() {
 const tipEl = document.getElementById("tip");
 let tipFor = null, tipTimer = 0;
 function showTip(el, px) {
-  const [t, b, c] = el.dataset.tip.split("|");
+  const [t, b, c] = JSON.parse(el.dataset.tip);
   tipEl.replaceChildren();
   const add = (cls, text) => { if (!text) return; const d = document.createElement("div"); d.className = cls; d.textContent = text; tipEl.append(d); };
   add("h", t); add("b", b); add("cmd", c);
@@ -733,7 +735,7 @@ document.addEventListener("pointerdown", hideTip);
 SlateFoundation.on(app, {
   "click [data-file]": (e, el) => {
     if (e.target.closest("button")) return;
-    const [list, p] = el.dataset.file.split("|");
+    const [list, p] = unkey(el.dataset.file);
     S.file = { list, p }; S.change = null; S.view = null; S.menu = null; if (S.confirm?.kind === "revert") S.confirm = null;
     void showDiff(list, p);
   },
@@ -754,19 +756,19 @@ SlateFoundation.on(app, {
   "click #refresh": () => void load(),
   "click #retry": () => void load(),
   "click [data-revert]": (e, el) => {
-    const [list, p] = el.dataset.revert.split("|");
+    const [list, p] = unkey(el.dataset.revert);
     S.file = { list, p }; S.confirm = { kind: "revert", key: el.dataset.revert };
     if (list !== "nco" && S.pick !== list) S.open[list] = true;
     render(); document.querySelector("#confirm [data-cancel]")?.focus();
   },
   "click [data-do-revert]": (e, el) => {
-    const [, p] = el.dataset.doRevert.split("|");
+    const [, p] = unkey(el.dataset.doRevert);
     S.confirm = null; S.file = null; S.diff = null;
     void act("revert", "p4 revert " + p, "panelRevert", { path: p }, () => "Reverted " + base(p) + ".");
   },
   "click [data-cancel]": () => { S.confirm = null; render(); },
   "click [data-checkout]": (e, el) => {
-    const [, p] = el.dataset.checkout.split("|");
+    const [, p] = unkey(el.dataset.checkout);
     S.open.default = true;
     void act("checkout", "p4 reconcile " + p, "panelCheckout", { paths: [p] }, () => "Checked out " + base(p) + " into the default changelist.");
   },
@@ -781,7 +783,7 @@ SlateFoundation.on(app, {
     hideTip(); render(); document.querySelector("#menu button")?.focus();
   },
   "click [data-moveto]": async (e, el) => {
-    const [, p] = S.menu.key.split("|");
+    const [, p] = unkey(S.menu.key);
     let to = el.dataset.moveto;
     S.menu = null;
     if (to === "new") {

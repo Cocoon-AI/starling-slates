@@ -5,7 +5,8 @@ in Project settings → Source control, or pick it in the Add-project wizard whe
 the folder has a `.p4config`.
 
 - **Status in the Explorer and Search:** opened, added, deleted and moved files,
-  files changed but not opened, and files out of date with the depot.
+  files changed but not opened, and, read at most once a minute, files out of
+  date with the depot and files other people have open.
 - **Files opened as they change.** Perforce wants a file opened before it is
   edited. When you or an agent saves, creates, deletes or renames a file in
   Starling, the connector opens it for edit, add, delete or move in your

@@ -56,7 +56,10 @@ function p4(args, { cwd, client }, { maxwait = 60, killMs = 0, input = null, raw
     if (client) env.P4CLIENT = client;
     const t0 = performance.now();
     const tagged = raw ? [] : ["-ztag", "-Mj"];
-    const child = spawn("p4", [`-vnet.maxwait=${maxwait}`, ...tagged, ...(input !== null ? ["-x", "-"] : []), ...args], { cwd, env, windowsHide: true });
+    // `-c`, not only P4CLIENT: a P4CONFIG file outranks the environment, so
+    // a `.p4config` naming another client would win over the binding's.
+    const pin = client ? ["-c", client] : [];
+    const child = spawn("p4", [...pin, `-vnet.maxwait=${maxwait}`, ...tagged, ...(input !== null ? ["-x", "-"] : []), ...args], { cwd, env, windowsHide: true });
     if (input !== null) child.stdin.end(input);
     let out = "", err = "", timedOut = false;
     const timer = killMs ? setTimeout(() => { timedOut = true; child.kill(); }, killMs) : null;
@@ -869,7 +872,7 @@ async function pipe(args, input) {
   const { root, client } = await bound();
   return new Promise((resolve) => {
     const env = { ...process.env, PWD: root, P4CLIENT: client };
-    const child = spawn("p4", ["-vnet.maxwait=60", ...args], { cwd: root, env, windowsHide: true });
+    const child = spawn("p4", ["-c", client, "-vnet.maxwait=60", ...args], { cwd: root, env, windowsHide: true });
     let out = "";
     // A server that accepts the connection and then hangs: stop it.
     const timer = setTimeout(() => { out += "\np4 did not answer in 90 seconds"; child.kill(); }, 90000);

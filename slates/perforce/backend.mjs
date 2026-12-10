@@ -4,8 +4,10 @@
 // `prepareEdit` opens a file for edit before a save, for add after a
 // create, for delete before a delete and for move before a rename, all in
 // the default changelist, never touching the files themselves (`-k`).
-// Nothing here submits or syncs. Runs as the user, with the user's own p4
-// settings and ticket: it never asks for or stores a password.
+// None of that submits or syncs: only the panel's own verbs do (check out,
+// move to a changelist, new changelist, revert, sync, resolve, submit), each
+// on a person's click. Runs as the user, with the user's own p4 settings
+// and ticket: it never asks for or stores a password.
 //
 // Ops:
 //   detect({ root, settings })   is `root` inside a Perforce workspace?

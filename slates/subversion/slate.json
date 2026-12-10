@@ -1,6 +1,9 @@
 {
-  "apiVersion": 1,
+  "id": "starling.subversion",
+  "version": "1.0.0",
+  "apiVersion": 24,
   "name": "Subversion",
+  "description": "Subversion as a project's source control: status in the Explorer, needs-lock files locked before an edit, and a revision panel",
   "icon": "ph:git-branch",
   "files": [
     "backend.mjs"

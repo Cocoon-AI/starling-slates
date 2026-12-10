@@ -30,9 +30,19 @@
       "tags": ["docker", "containers", "compose"],
       "author": { "github": "crhinehart-sts", "name": "Chris Rhinehart" }
     },
+    "perforce": {
+      "category": "dev-tools",
+      "tags": ["source-control", "perforce", "p4"],
+      "author": { "github": "crhinehart-sts", "name": "Chris Rhinehart" }
+    },
     "pomodoro": {
       "category": "focus",
       "tags": ["timer", "productivity"],
+      "author": { "github": "crhinehart-sts", "name": "Chris Rhinehart" }
+    },
+    "subversion": {
+      "category": "dev-tools",
+      "tags": ["source-control", "subversion", "svn"],
       "author": { "github": "crhinehart-sts", "name": "Chris Rhinehart" }
     },
     "todays-wip": {

@@ -861,6 +861,12 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape" && (S.menu 
 // Read again when the panel comes back into view, and every minute while it
 // is showing; never while a write is running.
 document.addEventListener("visibilitychange", () => { if (!document.hidden && !S.busy) void load(true); });
+// Starling stops this program when the project is bound to another workspace.
+// Read again at once (which starts it with the new binding) rather than at
+// the next minute's read.
+slate.on("backend-state", ({ state }) => {
+  if (state === "exited" && !document.hidden && !S.busy && S.phase === "ready") setTimeout(() => void load(true), 300);
+});
 setInterval(() => { if (!document.hidden && !S.busy && S.phase === "ready") void load(true); }, 60000);
 
 render();

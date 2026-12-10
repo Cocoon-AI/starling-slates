@@ -534,6 +534,9 @@ async function agentContext({ root, settings = {} }) {
   const where = settings.client ? ` (client ${settings.client}${set.P4PORT ? ` on ${set.P4PORT}` : ""})` : "";
   const brief =
     `This folder is a Perforce workspace${where}. Files are read-only until opened. ` +
+    (settings.client
+      ? `Run every p4 command as \`p4 -c ${settings.client} …\`: a .p4config here can name another workspace, and it outranks P4CLIENT. `
+      : "") +
     "Before changing a file, run `p4 edit <file>`; if you create, remove or rename files, do it with `p4 add`, `p4 delete` or `p4 move`. " +
     "Never clear the read-only attribute or replace a read-only file another way. " +
     "Files with an exclusive-lock type (+l, common for binary assets such as .uasset) can be open for one person at a time: " +

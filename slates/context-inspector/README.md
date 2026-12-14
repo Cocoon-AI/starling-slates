@@ -40,7 +40,9 @@ program runs as you and is not sandboxed. It:
   list, Claude Code's managed policy files if there are any, and in each repo
   `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`, what they `@import`, `.claude/`,
   `.mcp.json`, `.codex/config.toml` and `.agents/skills`. It also reads
-  Starling's project list. It reads
+  Starling's project list (`workspace.json`) and the local addresses and
+  tokens of Starling's own MCP endpoint and command-line tool
+  (`mcp-endpoint.json`, `cli-endpoint.json`) in Starling's data folder. It reads
   and opens only files the scan found, and that includes what a repo's
   instruction files `@import`, wherever those files are.
 - **writes** only when you ask it to: turning a plugin on or off writes that
@@ -64,8 +66,12 @@ program runs as you and is not sandboxed. It:
     tools) in the repo, with session
     saving turned off, and only in your Starling projects. The repo's hooks
     run, as in any session there.
+  - *List its tools* on Starling's own `starling` or `verify` server connects
+    to Starling's MCP endpoint on this machine (127.0.0.1), with the token
+    Starling gives every agent.
   - Opening a file in Starling's editor runs Starling's command-line tool
-    (found through `ps`).
+    (found through `ps`). If that tool can't be found, it asks Starling's MCP
+    endpoint to open the file instead, in the project that holds it.
 - **sends** nothing anywhere on its own. Listing an MCP server's tools talks to
   that server, wherever it is configured to live. *Check with…* sends one
   short question through that agent, to its usual provider.

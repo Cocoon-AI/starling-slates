@@ -30,6 +30,12 @@
       "tags": ["docker", "containers", "compose"],
       "author": { "github": "crhinehart-sts", "name": "Chris Rhinehart" }
     },
+    "morning-report": {
+      "category": "agents",
+      "tags": ["report", "todo", "sessions", "schedule"],
+      "author": { "github": "davekalina", "name": "David Kalina" },
+      "dev": { "files": ["cover.mjs", "sync.mjs"] }
+    },
     "perforce": {
       "category": "dev-tools",
       "tags": ["source-control", "perforce", "p4"],

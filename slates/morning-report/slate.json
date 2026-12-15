@@ -1,0 +1,94 @@
+{
+  "id": "starling.morning-report",
+  "version": "1.0.0",
+  "apiVersion": 26,
+  "name": "Morning Report",
+  "description": "A ranked to-do list each morning, written by an agent from your sessions, PRs and worktrees",
+  "icon": "ph:sun-horizon",
+  "context": "app",
+  "keepAlive": true,
+  "sidebar": {
+    "surfaces": [
+      "desktop"
+    ],
+    "settings": [
+      {
+        "key": "schedule",
+        "label": "Run each morning",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "days",
+        "label": "Days",
+        "type": "days",
+        "default": [
+          "mon",
+          "tue",
+          "wed",
+          "thu",
+          "fri"
+        ]
+      },
+      {
+        "key": "time",
+        "label": "Time",
+        "type": "time",
+        "default": "07:00"
+      },
+      {
+        "key": "agent",
+        "label": "Agent",
+        "type": "agent",
+        "agents": [
+          "claude",
+          "codex",
+          "grok",
+          "acp-opencode"
+        ],
+        "default": {
+          "harness": "claude",
+          "models": {
+            "claude": "haiku",
+            "codex": "gpt-6.2-sol",
+            "grok": "grok-4.7",
+            "acp-opencode": "opencode/deepseek-v4.1-flash-free"
+          }
+        },
+        "help": "Claude, Grok and OpenCode read only the chosen projects. Codex is read-only but can read any folder."
+      },
+      {
+        "key": "projects",
+        "label": "Projects",
+        "type": "projects",
+        "local": true,
+        "default": "all"
+      },
+      {
+        "key": "maxTodos",
+        "label": "Most to-dos",
+        "type": "number",
+        "min": 0,
+        "max": 50,
+        "default": 0,
+        "help": "0: no limit."
+      },
+      {
+        "key": "context",
+        "label": "Additional context",
+        "type": "text",
+        "multiline": true,
+        "default": "",
+        "placeholder": "Any particular projects or areas you want the morning report to focus on?",
+        "help": "Given to the agent with every report: what matters this week, which projects or areas to put first, what to leave out. It changes what the report ranks and says, not what the agent can read."
+      }
+    ]
+  },
+  "files": [
+    "backend.mjs"
+  ],
+  "backend": {
+    "entry": "backend.mjs",
+    "runtime": "node"
+  }
+}

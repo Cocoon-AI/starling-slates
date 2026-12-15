@@ -1,0 +1,759 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Morning Report</title>
+<meta name="slate-tone" content="first light, decisive, unhurried">
+<!--
+  Author notes (not shown).
+  - The report is written by backend.mjs on its own clock: settings live in
+    state.config (this page is their only writer) and are pushed to the
+    program with every change, together with Starling's project list, Agent
+    history names and live sessions, which only this page can read (and
+    which streamer mode already filters).
+  - state.report mirrors the program's latest report so the slate draws at
+    once on load and in every frame; state.done[date][todoId] holds ticks,
+    which the next run reads to carry undone to-dos forward.
+  - Only the primary frame (slate:visibility) notifies and writes the report.
+  - Styling: the app's palette tokens only (no colour literals), the
+    foundation's .sf controls for settings. The report is the date and the
+    summary in Newsreader, then one list: round ticks, serif titles, and a
+    line of plain links (project · PRs · sessions by their Starling title).
+  - Settings remember a model per agent (config.models); config.model is the
+    chosen agent's, for the program.
+  - One column at every width, at most 640px wide.
+-->
+<style>
+  :root {
+    --ink: var(--text-primary);
+    --ink-2: var(--text-secondary);
+    --ink-3: var(--text-muted);
+    --rule: var(--border-subtle);
+    --rule-2: var(--border-strong);
+    --film-1: color-mix(in srgb, var(--film, var(--text-primary)) 6%, transparent);
+    --acc: var(--accent-default);
+    --acc-soft: color-mix(in srgb, var(--accent-default) 14%, transparent);
+    --mono: var(--font-code);
+    --serif: "Newsreader", var(--font-reading, Georgia, serif);
+    --sun: var(--accent-default);
+  }
+  * { box-sizing: border-box; }
+  /* The band reaches under the scrollbar too: the page's own ground carries the header colour down to the band's height. */
+  :root { --cf-page-pad: 0; --head-h: 0px; scrollbar-gutter: auto !important;
+          background: linear-gradient(var(--bg-window, var(--bg-raised)) 0 var(--head-h), var(--bg-surface) 0) !important; }
+  body { margin: 0; padding: 0; color: var(--ink); background: none; font-family: var(--font-ui); font-size: 13px; line-height: 1.5; }
+  /* The header sits on the window's ground, like the app's own headers; the list on the surface. */
+  #head { background: var(--bg-window, var(--bg-raised)); border-bottom: 1px solid var(--rule); padding: 12px 16px 18px; }
+  #report, #settings { padding: 0 16px 20px; }
+  #lead:empty { display: none; }
+  #lead, #report { max-width: 640px; }
+  [hidden] { display: none !important; }
+
+  /* ── bar: the week, what's next, run, settings ── */
+  #bar { display: flex; align-items: center; gap: 10px; min-height: 32px; }
+  #bar .date { flex: none; margin-right: 2px; }
+  .week { display: flex; gap: 2px; flex: none; }
+  .week i { width: 14px; height: 18px; display: grid; place-items: center; font: 600 9px/1 var(--mono);
+            font-style: normal; color: var(--ink-3); border-radius: var(--radius-sm); position: relative; }
+  .week i[data-on] { color: var(--ink); background: var(--acc-soft); }
+  .week i[data-today]::after { content: ""; position: absolute; left: 3px; right: 3px; bottom: -4px; height: 2px;
+                               border-radius: 1px; background: var(--acc); }
+  .week i[data-done]::before { content: ""; position: absolute; top: -2px; right: -2px; width: 5px; height: 5px;
+                               border-radius: 50%; background: var(--status-success); }
+  #bar .grow { flex: 1; }
+  #status:empty { display: none; }
+  #status { margin-top: 8px; font-size: 12px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #status[data-tone=err] { color: var(--status-error); }
+  #status .pulse { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--acc);
+                   margin-right: 7px; vertical-align: 1px; animation: pulse 1.4s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .3; } }
+  .icon-btn { flex: none; width: 26px; height: 26px; display: grid; place-items: center; border: 0; padding: 0;
+              border-radius: var(--radius-input); background: none; color: var(--ink-2); cursor: pointer; font-size: 14px; }
+  .icon-btn:hover, .icon-btn[aria-pressed=true] { background: var(--film-1); color: var(--ink); }
+  #stop { flex: none; }
+  :focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+
+  /* ── report: the date, the summary, then the list ── */
+  #lead { margin-top: 10px; }
+  .date { margin: 0; font: 600 24px/1.15 var(--serif); letter-spacing: -.01em; color: var(--text-strong, var(--ink)); }
+  .headline { margin: 10px 0 0; font: 400 18px/1.55 var(--serif); text-wrap: pretty; }
+  .headline strong { font-weight: 600; color: var(--text-strong, var(--ink));
+                     background: linear-gradient(transparent 62%, var(--acc-soft) 62%); }
+  .sect { display: flex; justify-content: space-between; margin: 18px 0 2px; font: 500 11px/1 var(--mono);
+          letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); }
+  .todo { list-style: none; margin: 0; padding: 0; }
+  .todo li { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 0 12px; padding: 12px 0; border-top: 1px solid var(--rule); }
+  .todo li:first-child { border-top: 0; }
+  .tick { appearance: none; -webkit-appearance: none; margin: 3px 0 0; width: 17px; height: 17px; border-radius: 50%; cursor: pointer;
+          border: 1.5px solid var(--rule-2); background: var(--bg-input, transparent); display: grid; place-items: center; }
+  .tick::after { content: ""; width: 7px; height: 4px; border: 2px solid var(--on-fill, #fff); border-top: 0; border-right: 0;
+                 transform: translateY(-1px) rotate(-45deg); opacity: 0; }
+  .tick:checked { background: var(--acc); border-color: var(--acc); }
+  .tick:checked::after { opacity: 1; }
+  .tick:hover:not(:checked) { border-color: var(--acc); }
+  .todo .txt { font: 600 15px/1.35 var(--serif); color: var(--text-strong, var(--ink)); }
+  .todo .why { margin-top: 3px; font-size: 12.5px; color: var(--ink-2); }
+  .todo .meta { margin-top: 5px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; font-size: 12px; color: var(--ink-3); }
+  .todo .meta > * + *::before { content: "·"; margin-right: 6px; color: var(--ink-3); }
+  .link { border: 0; padding: 0; background: none; font: inherit; color: var(--acc); cursor: pointer; text-align: left; }
+  .link:hover { text-decoration: underline; }
+  .link.proj { color: var(--ink-2); font-weight: 600; }
+  .link.proj:hover { color: var(--ink); text-decoration: none; }
+  .link[data-live]::after { content: ""; display: inline-block; width: 6px; height: 6px; margin-left: 5px; border-radius: 50%;
+                            background: var(--status-success); vertical-align: 1px; }
+  .todo li .txt, .todo li .why, .todo li .meta { transition: opacity .2s, color .2s; }
+  .todo li.done .txt { text-decoration: line-through; text-decoration-color: var(--rule-2); color: var(--ink-3); }
+  .todo li.done .why, .todo li.done .meta { opacity: .5; }
+  .gaps { margin-top: 18px; font-size: 12px; color: var(--ink-3); }
+  .gaps summary { cursor: pointer; list-style: none; width: fit-content; }
+  .gaps summary::-webkit-details-marker { display: none; }
+  .gaps summary::before { content: "▸"; display: inline-block; width: 12px; transition: transform .15s; }
+  .gaps[open] summary::before { transform: rotate(90deg); }
+  .gaps ul { margin: 6px 0 0; padding-left: 12px; list-style: none; }
+  .gaps li { padding-left: 12px; position: relative; margin-top: 2px; }
+  .gaps li::before { content: "–"; position: absolute; left: 0; }
+
+  /* the first view, before any report */
+  .dawn { margin: 36px 0 12px; display: grid; justify-items: center; gap: 12px; text-align: center; }
+  .dawn svg { width: 140px; height: 58px; overflow: visible; }
+  .dawn .big { font: 600 19px/1.3 var(--serif); color: var(--text-strong, var(--ink)); }
+
+  /* ── settings sheet ── */
+  #settings { padding-top: var(--sf-s4, 16px); display: grid; gap: var(--sf-s5, 24px); }
+  .field { display: grid; gap: var(--sf-s2, 8px); }
+  .field-head { display: flex; align-items: center; gap: 8px; min-height: 22px; }
+  .field-head .label { font-size: 12px; font-weight: 600; color: var(--ink-2); }
+  .field-head .n { margin-left: auto; font: 500 11.5px var(--mono); color: var(--ink-3); }
+  .field-head .push { margin-left: auto; }
+  /* A choice is one track; the picked options sit raised in it. */
+  .track { display: grid; gap: 2px; padding: 2px; border-radius: var(--radius-input);
+           background: color-mix(in srgb, var(--film, var(--text-primary)) 5%, transparent); }
+  .track .sf-button { border-color: transparent; background: none; color: var(--ink-2); box-shadow: none; }
+  .track .sf-button:hover:not(:disabled) { color: var(--ink); background: var(--film-1); }
+  .track .sf-button[aria-pressed=true] { background: var(--bg-surface); color: var(--text-strong, var(--ink)); border-color: var(--rule-2);
+                                         box-shadow: 0 1px 2px color-mix(in srgb, var(--text-primary) 12%, transparent); }
+  .days { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+  .days .sf-button { padding-inline: 0; font-family: var(--mono); }
+  .when { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .when .days { flex: 1 1 196px; }
+  .when .sf-input { width: auto; flex: none; }
+  .pick { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 8px; }
+  @media (max-width: 320px) { .pick { grid-template-columns: minmax(0, 1fr); } }
+  .scope { font-size: 11.5px; color: var(--ink-3); display: flex; align-items: center; gap: 6px; }
+  .scope::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--status-success); }
+  .scope[data-scope=any]::before { background: var(--status-warn); }
+  .onoff { grid-template-columns: repeat(2, auto); }
+  .onoff .sf-button { min-height: 24px; padding-block: 0; padding-inline: 10px; font-size: 12px; }
+  .ddl { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; cursor: pointer; }
+  .ddl-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ddl [data-cf-icon] { flex: none; color: var(--ink-3); transition: transform .15s; }
+  .ddl[aria-expanded=true] [data-cf-icon] { transform: rotate(180deg); }
+  .ppanel { border: 1px solid var(--rule); border-radius: var(--radius-input); padding: 6px; display: grid; gap: 6px;
+            background: var(--bg-raised, var(--bg-surface)); }
+  .ptools { display: flex; align-items: center; gap: 6px; }
+  .ptools .sf-input { flex: 1; min-width: 0; }
+  .plist { display: grid; max-height: 240px; overflow: auto; }
+  .plist label { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 9px; align-items: start; padding: 5px 6px;
+                 border-radius: var(--radius-input); cursor: pointer; }
+  .plist label:hover { background: var(--film-1); }
+  .plist .sf-check { margin-top: 2px; }
+  .plist .pn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .plist .pp { grid-column: 2; font: 11px var(--mono); color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .plist .none { padding: 8px 6px; color: var(--ink-3); font-size: 12px; }
+  .links { display: flex; gap: 2px; }
+  .links .sf-button { font-size: 11.5px; font-weight: 500; color: var(--ink-3); min-height: 0; padding: 1px 6px; }
+  .links .sf-button:hover { color: var(--ink); }
+  .foot { display: flex; align-items: center; gap: 8px; padding-top: var(--sf-s3, 12px); border-top: 1px solid var(--rule); }
+  #focus { min-height: 72px; resize: vertical; }
+  #focus::placeholder { font-style: italic; color: var(--ink-3); }
+  .tip { display: inline-grid; place-items: center; color: var(--ink-3); cursor: help; font-size: 13px; border-radius: 50%; }
+  .tip:hover, .tip:focus-visible { color: var(--ink); }
+
+  #toast { position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%) translateY(6px); opacity: 0; pointer-events: none;
+           transition: opacity .15s, transform .15s; font: 12px var(--mono); padding: 6px 12px; border-radius: var(--radius-input); max-width: 86vw;
+           overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: var(--text-strong, var(--ink)); color: var(--bg-surface); }
+  #toast.on { opacity: 1; transform: translateX(-50%); }
+
+  @media (min-width: 640px) {
+    .date { font-size: 26px; }
+    .headline { font-size: 19px; }
+  }
+  @media (min-width: 760px) { #settings { max-width: 520px; } }
+  @media (max-width: 340px) { .week { display: none; } }
+  @media (prefers-reduced-motion: reduce) {
+    #status .pulse { animation: none; }
+    #toast, .todo li *, .gaps summary::before { transition: none; }
+  }
+</style>
+</head>
+<body>
+<main class="sf" id="app">
+  <header id="head">
+  <div id="bar">
+    <h1 class="date" id="date"></h1>
+    <div class="week" id="week" aria-hidden="true"></div>
+    <span class="grow"></span>
+    <button class="sf-button" data-size="compact" data-tone="quiet" id="stop" hidden>Stop</button>
+    <button class="icon-btn" id="run" hidden aria-label="Run now" title="Run now"><i data-cf-icon="play"></i></button>
+    <button class="icon-btn" id="gear" aria-label="Settings" aria-pressed="false" title="Settings"><i data-cf-icon="settings"></i></button>
+  </div>
+  <div id="status" role="status"></div>
+  <div id="lead"></div>
+  </header>
+  <section id="report"></section>
+  <section id="settings" hidden></section>
+</main>
+<div id="toast"></div>
+<script>
+(() => {
+  const S = window.slate;
+  const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+  const DAY_LETTER = { mon: "M", tue: "T", wed: "W", thu: "T", fri: "F", sat: "S", sun: "S" };
+  const JS_DAY = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+  const DEFAULTS = { enabled: true, days: ["mon", "tue", "wed", "thu", "fri"], time: "07:00", harness: "claude", model: "haiku", models: {}, projects: [], focus: "", maxTodos: 0 };
+  // Each agent starts on a quick, inexpensive model; the program keeps the same table.
+  const DEFAULT_MODELS = { claude: "haiku", codex: "gpt-6.2-sol", grok: "grok-4.7", opencode: "opencode/deepseek-v4.1-flash-free" };
+  const AGENTS = { claude: "Claude", codex: "Codex", grok: "Grok", opencode: "OpenCode" };
+  // Starling's launcher lists OpenCode's models under its ACP harness id.
+  const OPTION_ID = { opencode: "acp-opencode" };
+  // Where each agent's reads are held: by the CLI itself, or only by the brief.
+  const SCOPE = { claude: "projects", codex: "any", grok: "projects", opencode: "projects" };
+
+  const $ = (id) => document.getElementById(id);
+  const a11yPressed = (on) => `aria-pressed="${on ? "true" : "false"}"`;
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  const rich = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+  const pad = (n) => String(n).padStart(2, "0");
+  const dateKey = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const hhmm = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const when = (ms) => {
+    const d = new Date(ms), now = new Date();
+    const t = new Date(now); t.setDate(now.getDate() + 1);
+    if (dateKey(d) === dateKey(now)) return `today ${hhmm(d)}`;
+    if (dateKey(d) === dateKey(t)) return `tomorrow ${hhmm(d)}`;
+    return `${d.toLocaleDateString("en-US", { weekday: "short" })} ${hhmm(d)}`;
+  };
+
+  // ---- model -------------------------------------------------------------
+  let state = S ? S.readState() : (window.__preview || {});
+  let backend = { status: null, error: null };
+  let projects = [];          // listProjects(): the window's projects, streamer mode applied
+  let agentOptions = null;    // sessionOptions(): agents and models
+  let view = "report";
+  let primary = true;
+  let filter = "";
+  let projOpen = false;
+  const CONTEXT_TIP = "Given to the agent with every report. Use it to say what matters this week, which projects or areas to put first, or what to leave out. It changes what the report ranks and says, not what the agent can read.";
+  function projectSummary(c) {
+    const chosen = projects.filter((p) => c.projects.includes(p.id));
+    if (!projects.length) return "No projects";
+    if (!chosen.length) return "None";
+    if (chosen.length === projects.length) return `All ${projects.length} projects`;
+    return chosen.map((p) => p.nickname || p.name).join(", ");
+  }
+
+  // In a sidebar tab on a Starling with the picker setting types (API 26: agent, projects, days, time),
+  // the settings are the tab's own, in Starling's form. Otherwise this page's sheet, kept in state.config.
+  const inTab = () => !!(S?.sidebarTab?.()) && typeof S.readTabSettings?.()?.agent === "object";
+  const HARNESS = { "acp-opencode": "opencode" };   // Starling's launcher id → the program's
+  function tabConfig() {
+    const t = S.readTabSettings() || {};
+    const a = t.agent || {};
+    const harness = HARNESS[a.harness] || a.harness || "claude";
+    const models = {};
+    // "" is the agent's own default model.
+    for (const [h, m] of Object.entries(a.models || {})) if (typeof m === "string") models[HARNESS[h] || h] = m || "default";
+    if (typeof a.model === "string") models[harness] = a.model || "default";
+    const ids = t.projects === "all" ? projects.map((p) => p.id) : (Array.isArray(t.projects) ? t.projects : []);
+    return {
+      enabled: t.schedule !== false,
+      days: Array.isArray(t.days) ? DAYS.filter((d) => t.days.includes(d)) : DEFAULTS.days,
+      time: /^\d\d:\d\d$/.test(t.time || "") ? t.time : "07:00",
+      harness, models, model: models[harness] || DEFAULT_MODELS[harness] || "default",
+      projects: ids, focus: String(t.context || ""),
+      maxTodos: Number.isInteger(t.maxTodos) && t.maxTodos > 0 ? t.maxTodos : 0,
+    };
+  }
+  const config = () => {
+    if (inTab()) return tabConfig();
+    const c = { ...DEFAULTS, ...(state.config || {}) };
+    c.models = { ...(c.models || {}) };
+    if (!c.models[c.harness] && state.config?.model && state.config.model !== "default") c.models[c.harness] = state.config.model;
+    c.model = c.models[c.harness] || DEFAULT_MODELS[c.harness] || "default";
+    return c;
+  };
+  // "GPT-6.1 Terra — GPT 6.1 Terra" → "GPT 6.1 Terra"; no "(recommended)".
+  const modelLabel = (m) => {
+    let l = String(m.label || m.id).replace(/\s*\(recommended\)/gi, "");
+    const [a, b] = l.split(" — ");
+    const norm = (x) => String(x || "").toLowerCase().replace(/[^a-z0-9.]/g, "");
+    if (b && norm(a) === norm(b)) l = b;
+    return l.trim();
+  };
+  // The program reads folders on this machine; a paired machine's project has a URL for a path.
+  const localOnly = (list) => (list || []).filter((p) => p.path && !/^[a-z][\w+.-]*:\/\//i.test(p.path));
+  const tilde = (path) => String(path).replace(/^(\/Users\/[^/]+|\/home\/[^/]+|[A-Za-z]:\\Users\\[^\\]+)/, "~");
+  function setConfig(patch) {
+    const next = { ...config(), ...patch };
+    state = { ...state, config: next };
+    S?.writeState("config", next);
+    pushSync({ withConfigOnly: true });
+    drawBar();
+  }
+
+  // ---- talking to the program --------------------------------------------
+  const hasBackend = () => !!S?.backend;
+  async function call(op, input) {
+    try {
+      const v = await S.backend.call(op, input);
+      backend.error = null;
+      return v;
+    } catch (e) {
+      backend.error = { code: e.code || "failed", message: e.message || String(e) };
+      drawBar();
+      throw e;
+    }
+  }
+
+  let history = [], sessions = [];
+  async function snapshot() {
+    const [p, h, s] = await Promise.all([
+      S.listProjects?.().catch(() => null),
+      S.listHistory?.().catch(() => null),
+      S.listSessions?.().catch(() => null),
+    ]);
+    if (p) projects = localOnly(p.projects);
+    if (h) history = h;
+    if (s) sessions = s;
+  }
+
+  let syncTimer = null;
+  async function pushSync({ withConfigOnly } = {}) {
+    if (!hasBackend()) return;
+    const payload = { config: config(), done: state.done || {} };
+    if (!withConfigOnly) Object.assign(payload, {
+      projects: projects.map(({ id, name, path }) => ({ id, name, path })),
+      history: history.map(({ sessionId, name, projectId }) => ({ sessionId, name, projectId })),
+      sessions: sessions.map(({ sessionId, fleetId, bucket }) => ({ sessionId, fleetId, bucket })),
+    });
+    else if (projects.length) payload.projects = projects.map(({ id, name, path }) => ({ id, name, path }));
+    const v = await call("sync", payload).catch(() => null);
+    if (v) onStatus(v);
+  }
+  // Starling's lists change often; the program needs a recent copy, not every change.
+  function soon() {
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(() => pushSync(), 20_000);
+  }
+
+  function onStatus(v) {
+    backend.status = v;
+    if (v.report && primary && v.report.generatedAt !== state.report?.generatedAt) adoptReport(v.report, false);
+    drawBar();
+    if (view === "report") drawReport();
+  }
+  function adoptReport(report, fresh) {
+    // A second report for the same day numbers its to-dos afresh: its ticks start clear.
+    const old = state.report;
+    if (old && old.date === report.date && old.generatedAt !== report.generatedAt && state.done?.[report.date]) {
+      const done = { ...state.done };
+      delete done[report.date];
+      state = { ...state, done };
+      S?.writeState("done", done);
+    }
+    state = { ...state, report };
+    S?.writeState("report", report);
+    drawReport();
+    if (fresh && primary) {
+      const top = (report.todos || []).slice(0, 2).map((t) => t.text).join(" · ");
+      S?.notify?.("Morning report ready", { body: top || report.headline?.replace(/\*\*/g, ""), os: true });
+    }
+  }
+
+  async function runNow() {
+    if (!config().projects.length) { showSettings(); return; }
+    await pushSync();
+    const v = await call("run", {}).catch((e) => { toast(e.message || "Couldn't start"); return null; });
+    if (v) onStatus({ ...backend.status, ...v });
+  }
+  async function cancelRun() {
+    const v = await call("cancel", {}).catch(() => null);
+    if (v) onStatus({ ...backend.status, ...v });
+  }
+
+  // ---- status bar --------------------------------------------------------
+  function drawBar() {
+    const c = config();
+    const R = state.report;
+    $("date").textContent = R?.dateLabel || new Date().toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
+    $("date").title = R?.window || "";
+    const st = backend.status;
+    const today = JS_DAY[new Date().getDay()];
+    const reportDay = state.report?.date === dateKey(new Date());
+    $("week").innerHTML = DAYS.map((d) => `<i ${c.enabled && c.days.includes(d) ? "data-on" : ""} ${d === today ? "data-today" : ""} ${d === today && reportDay ? "data-done" : ""}>${DAY_LETTER[d]}</i>`).join("");
+    $("week").title = c.enabled ? `${c.days.map((d) => d[0].toUpperCase() + d.slice(1)).join(" ")} · ${c.time}` : "";
+
+    const el = $("status");
+    const run = $("run"), stop = $("stop");
+    el.removeAttribute("data-tone");
+    el.title = "";
+    run.hidden = true;
+    stop.hidden = true;
+    run.onclick = runNow;
+    if (!S) { el.textContent = "Preview"; return; }
+    if (backend.error && !st) {
+      el.dataset.tone = "err";
+      el.textContent = ["not-approved", "revoked"].includes(backend.error.code) ? "Program not allowed"
+        : backend.error.code === "disabled" ? "Disabled in Slate Manager" : backend.error.message;
+      run.hidden = false;
+      run.onclick = () => pushSync();
+      return;
+    }
+    if (st?.running) {
+      el.innerHTML = `<span class="pulse"></span>${esc(st.running.phase)}…`;
+      stop.hidden = false;
+      stop.onclick = cancelRun;
+      return;
+    }
+    if (!c.projects.length) { el.textContent = "No projects"; return; }
+    run.hidden = false;
+    const last = st?.last;
+    if (last && !last.ok && last.error?.code !== "cancelled" && last.date === dateKey(new Date())) {
+      el.dataset.tone = "err";
+      el.textContent = `Failed · ${last.error?.message || "unknown error"}`;
+      el.title = last.error?.message || "";
+      return;
+    }
+    // The quiet case is the week's own tooltip; the line under the date is for what needs attention.
+    el.textContent = c.enabled && !c.days.length ? "No days" : "";
+    $("week").title = !c.enabled ? "Schedule off" : st?.next ? `Next ${when(st.next)}` : $("week").title;
+  }
+
+  // ---- report ------------------------------------------------------------
+  const sq = (v) => `'${String(v).replace(/'/g, `'\\''`)}'`;
+  const WIN = /^win/i.test(navigator.platform || "");
+  const resumeCmd = (r) => {
+    const cmd = `${r.harness === "codex" ? "codex resume" : "claude --resume"} ${r.id}`;
+    return WIN ? `cd "${r.cwd}"; ${cmd}` : `cd ${sq(r.cwd)} && ${cmd}`;
+  };
+  // A session is named by its Starling title as of now, so a rename shows in an old report too.
+  const titleOf = (r) => (r.kind === "session" && history.find((h) => h.sessionId === r.id)?.name) || r.label;
+  const refHtml = (r) => {
+    const label = r.kind === "session" ? titleOf(r) : r.label;
+    const tip = r.kind === "session"
+      ? [r.live ? "Running" : "", r.branch && r.branch !== "HEAD" ? r.branch : ""].filter(Boolean).join(" · ")
+      : r.url || "";
+    return `<button class="link" data-ref="${esc(JSON.stringify({ ...r, label }))}" ${r.live ? "data-live" : ""} title="${esc(tip)}">${esc(label)}</button>`;
+  };
+  // "Fri" within the last week, "Dec 9" before that.
+  const sinceLabel = (key) => {
+    const d = new Date(`${key}T12:00:00`);
+    if (isNaN(d)) return key;
+    const days = (Date.now() - d.getTime()) / 86_400_000;
+    return days < 6.5 ? d.toLocaleDateString("en-US", { weekday: "short" }) : d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  };
+  const openCount = (R, done) => `${(R.todos || []).filter((t) => !done[t.id]).length} open`;
+
+  function dawnSvg() {
+    return `<svg viewBox="0 0 150 62" aria-hidden="true">
+      <line x1="4" y1="52" x2="146" y2="52" stroke="var(--rule-2)" stroke-width="1.5" stroke-linecap="round"/>
+      <path d="M 45 52 A 30 30 0 0 1 105 52" fill="color-mix(in srgb, var(--sun) 22%, transparent)" stroke="var(--sun)" stroke-width="2"/>
+      ${[-60, -30, 0, 30, 60].map((a) => {
+        const r1 = 38, r2 = 47, rad = (a - 90) * Math.PI / 180;
+        return `<line x1="${75 + r1 * Math.cos(rad)}" y1="${52 + r1 * Math.sin(rad)}" x2="${75 + r2 * Math.cos(rad)}" y2="${52 + r2 * Math.sin(rad)}" stroke="var(--sun)" stroke-width="2" stroke-linecap="round"/>`;
+      }).join("")}
+    </svg>`;
+  }
+
+  function drawReport() {
+    const root = $("report");
+    const R = state.report;
+    const c = config();
+    $("lead").innerHTML = R?.headline && view === "report" ? `<p class="headline">${rich(R.headline)}</p>` : "";
+    if (!R) {
+      const st = backend.status;
+      const next = st?.next;
+      root.innerHTML = `<div class="dawn">${dawnSvg()}
+        <div class="big">${st?.running ? esc(st.running.phase) + "…" : !c.projects.length ? "Choose projects" : next ? `First report ${esc(when(next))}` : "No report yet"}</div>
+        <div class="actions">${!c.projects.length
+          ? `<button class="sf-button" data-tone="primary" data-act="settings">Choose projects</button>`
+          : st?.running ? "" : `<button class="sf-button" data-tone="primary" data-act="run">Run now</button>`}</div></div>`;
+      return;
+    }
+    const done = (state.done && state.done[R.date]) || {};
+    const todos = R.todos || [];
+    const gaps = R.gaps || [];
+    root.innerHTML = `
+      <div class="sect"><span>Today</span><span id="open-n">${openCount(R, done)}</span></div>
+      <ol class="todo">${todos.map((t) => `
+        <li class="${done[t.id] ? "done" : ""}">
+          <input type="checkbox" class="tick" data-todo="${esc(t.id)}" ${done[t.id] ? "checked" : ""} aria-label="Done">
+          <div>
+            <div class="txt">${esc(t.text)}</div>
+            ${t.why ? `<div class="why">${esc(t.why)}</div>` : ""}
+            <div class="meta">
+              <button class="link proj" data-project="${esc(t.projectId || "")}">${esc(t.projectName || "")}</button>
+              ${t.carried ? `<span title="${esc(t.carried)}">since ${esc(sinceLabel(t.carried))}</span>` : ""}
+              ${(t.refs || []).map(refHtml).join("")}
+            </div>
+          </div>
+        </li>`).join("")}</ol>
+      ${gaps.length ? `<details class="gaps"><summary>${gaps.length} not checked</summary><ul>${gaps.map((g) => `<li>${esc(g)}</li>`).join("")}</ul></details>` : ""}`;
+  }
+
+  // ---- settings ----------------------------------------------------------
+  function openSettings() {
+    view = "settings";
+    $("gear").setAttribute("aria-pressed", "true");
+    $("report").hidden = true;
+    $("lead").innerHTML = "";
+    $("settings").hidden = false;
+    drawSettings();
+    loadAgentOptions();
+  }
+  function closeSettings() {
+    view = "report";
+    $("gear").setAttribute("aria-pressed", "false");
+    $("settings").hidden = true;
+    $("report").hidden = false;
+    drawReport();
+  }
+
+  async function loadAgentOptions() {
+    if (!S?.sessionOptions) return;
+    const pid = projects.find((p) => config().projects.includes(p.id))?.id || projects[0]?.id;
+    if (!pid) return;
+    try {
+      agentOptions = await S.sessionOptions({ projectId: pid });
+      if (view === "settings") drawSettings({ keepText: true });
+    } catch {}
+  }
+
+  function drawSettings({ keepText } = {}) {
+    const root = $("settings");
+    const c = config();
+    // Keep what's being typed and where the caret is across redraws.
+    const focusId = document.activeElement?.id;
+    const caret = document.activeElement?.selectionStart;
+    const focusText = keepText ? $("focus")?.value : null;
+    const avail = (h) => !agentOptions || agentOptions.harnesses?.some((x) => x.id === (OPTION_ID[h] || h) && x.available);
+    const models = agentOptions?.models?.[OPTION_ID[c.harness] || c.harness] || [];
+    const modelList = models.length ? models : [{ id: "default", label: "Default" }];
+    const hasModel = modelList.some((m) => m.id === c.model);
+    const chosen = new Set(c.projects);
+    const q = filter.trim().toLowerCase();
+    const shown = projects.filter((p) => !q || `${p.name} ${p.nickname || ""} ${p.path}`.toLowerCase().includes(q));
+
+    const pressed = (on) => a11yPressed(on);
+    root.innerHTML = `
+      <section class="field" aria-label="Schedule">
+        <div class="field-head"><span class="label">Schedule</span>
+          <div class="sf-choice track onoff push" role="group" aria-label="Schedule">${[true, false].map((on) =>
+            `<button class="sf-button" data-size="compact" data-enabled="${on}" ${pressed(c.enabled === on)}>${on ? "On" : "Off"}</button>`).join("")}</div>
+        </div>
+        <div class="when">
+          <div class="sf-choice track days" role="group" aria-label="Days">${DAYS.map((d) =>
+            `<button class="sf-button" data-size="compact" data-day="${d}" ${pressed(c.days.includes(d))} aria-label="${d}">${DAY_LETTER[d]}</button>`).join("")}</div>
+          <input class="sf-input" data-size="compact" type="time" id="time" value="${esc(c.time)}" aria-label="Time">
+        </div>
+      </section>
+      <section class="field" aria-label="Agent">
+        <div class="field-head"><span class="label">Agent</span></div>
+        <div class="pick">
+          <select class="sf-input" data-size="compact" id="harness" aria-label="Agent">
+            ${Object.entries(AGENTS).map(([id, name]) => `<option value="${id}" ${c.harness === id ? "selected" : ""} ${avail(id) ? "" : "disabled"}>${name}</option>`).join("")}
+          </select>
+          <select class="sf-input" data-size="compact" id="model" aria-label="Model">
+            ${hasModel ? "" : `<option value="${esc(c.model)}" selected>${esc(c.model)}</option>`}
+            ${modelList.map((m) => `<option value="${esc(m.id)}" ${m.id === c.model ? "selected" : ""}>${esc(modelLabel(m))}</option>`).join("")}
+          </select>
+        </div>
+        <div class="scope" data-scope="${SCOPE[c.harness]}">Read-only · ${SCOPE[c.harness] === "projects" ? "chosen projects" : "any folder"}</div>
+      </section>
+      <section class="field" aria-label="Projects">
+        <div class="field-head"><span class="label">Projects</span></div>
+        <button class="sf-input ddl" data-size="compact" id="pbtn" aria-expanded="${projOpen}" aria-controls="ppanel">
+          <span class="ddl-text" id="psummary">${esc(projectSummary(c))}</span><i data-cf-icon="chevron-down"></i>
+        </button>
+        <div class="ppanel" id="ppanel" ${projOpen ? "" : "hidden"}>
+          <div class="ptools">
+            <input class="sf-input" data-size="compact" id="filter" type="search" placeholder="Filter" value="${esc(filter)}" aria-label="Filter projects">
+            <span class="links"><button class="sf-button" data-size="compact" data-tone="quiet" data-all="1">All</button><button class="sf-button" data-size="compact" data-tone="quiet" data-all="0">None</button></span>
+          </div>
+          <div class="plist" role="group" aria-label="Projects">${shown.length ? shown.map((p) => `
+            <label><input type="checkbox" class="sf-check" data-proj="${esc(p.id)}" ${chosen.has(p.id) ? "checked" : ""}>
+              <span class="pn">${esc(p.nickname || p.name)}</span><span class="pp" title="${esc(p.path)}">${esc(tilde(p.path))}</span></label>`).join("")
+            : `<div class="none">${projects.length ? "No match" : "No projects"}</div>`}</div>
+        </div>
+      </section>
+      <section class="field">
+        <div class="field-head"><label class="label" for="maxTodos">Most to-dos</label></div>
+        <input class="sf-input" data-size="compact" type="number" id="maxTodos" min="0" max="50" step="1" placeholder="No limit"
+               value="${c.maxTodos ? esc(c.maxTodos) : ""}" style="width: 9ch">
+      </section>
+      <section class="field">
+        <div class="field-head"><label class="label" for="focus" title="${esc(CONTEXT_TIP)}">Additional context</label>
+          <span class="tip" tabindex="0" role="img" aria-label="${esc(CONTEXT_TIP)}" title="${esc(CONTEXT_TIP)}"><i data-cf-icon="info"></i></span></div>
+        <textarea class="sf-input" id="focus" spellcheck="true" placeholder="Any particular projects or areas you want the morning report to focus on?"></textarea>
+      </section>
+      <div class="foot">
+        <button class="sf-button" data-tone="primary" data-act="done">Done</button>
+        <button class="sf-button" data-act="run" ${c.projects.length && !backend.status?.running ? "" : "disabled"}>Run now</button>
+      </div>`;
+    $("focus").value = focusText ?? c.focus;
+    if (focusId && $(focusId)) {
+      $(focusId).focus();
+      if (caret != null && $(focusId).setSelectionRange && $(focusId).type !== "checkbox") try { $(focusId).setSelectionRange(caret, caret); } catch {}
+    }
+  }
+
+  // ---- events ------------------------------------------------------------
+  let toastTimer;
+  function toast(msg) {
+    const t = $("toast");
+    t.textContent = msg; t.classList.add("on");
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("on"), 1800);
+  }
+  function copy(text) { S?.copy(text); toast("Copied · " + text); }
+
+  async function openRef(r) {
+    const fallback = () => copy(r.kind === "session" ? resumeCmd(r) : (r.url || r.label));
+    if (typeof S?.openProject !== "function") return fallback();
+    try {
+      if (r.kind === "session") {
+        const how = await S.openSession({ projectId: r.projectId, sessionId: r.id, fleetId: r.live || undefined, harness: r.harness, name: r.label });
+        if (how === "resumed") toast("Resuming " + r.label);
+      } else {
+        await S.openEntity(r.number, r.kind === "issue" ? "issue" : "pr", r.projectId ? { projectId: r.projectId } : undefined);
+      }
+    } catch { fallback(); }
+  }
+
+  // A sidebar tab's settings are Starling's own form; a dock panel uses the sheet.
+  const showSettings = () => (inTab() && S.openTabSettings ? S.openTabSettings() : openSettings());
+  $("gear").addEventListener("click", () => (view === "settings" ? closeSettings() : showSettings()));
+
+  document.addEventListener("click", (e) => {
+    const t = e.target.closest("button");
+    if (!t) return;
+    if (t.dataset.ref) return openRef(JSON.parse(t.dataset.ref));
+    if (t.dataset.project !== undefined) {
+      if (t.dataset.project && S?.openProject) S.openProject(t.dataset.project).catch(() => toast("That project isn't open"));
+      return;
+    }
+    if (t.id === "pbtn") {
+      projOpen = !projOpen;
+      t.setAttribute("aria-expanded", String(projOpen));
+      $("ppanel").hidden = !projOpen;
+      if (projOpen) $("filter")?.focus();
+      return;
+    }
+    if (t.dataset.act === "settings") return showSettings();
+    if (t.dataset.act === "done") return closeSettings();
+    if (t.dataset.act === "run") { if (view === "settings") closeSettings(); return runNow(); }
+    if (t.dataset.enabled) { setConfig({ enabled: t.dataset.enabled === "true" }); return drawSettings({ keepText: true }); }
+    if (t.dataset.day) {
+      const c = config();
+      const days = c.days.includes(t.dataset.day) ? c.days.filter((d) => d !== t.dataset.day) : [...c.days, t.dataset.day];
+      setConfig({ days: DAYS.filter((d) => days.includes(d)) });
+      return drawSettings({ keepText: true });
+    }
+    if (t.dataset.all !== undefined) {
+      const q = filter.trim().toLowerCase();
+      const shown = projects.filter((p) => !q || `${p.name} ${p.nickname || ""} ${p.path}`.toLowerCase().includes(q)).map((p) => p.id);
+      const set = new Set(config().projects);
+      for (const id of shown) t.dataset.all === "1" ? set.add(id) : set.delete(id);
+      setConfig({ projects: projects.map((p) => p.id).filter((id) => set.has(id)).concat([...set].filter((id) => !projects.some((p) => p.id === id))) });
+      drawSettings({ keepText: true });
+      if (!agentOptions) loadAgentOptions();
+    }
+  });
+
+  document.addEventListener("change", (e) => {
+    const el = e.target;
+    if (el.dataset.todo && S) {
+      const date = state.report?.date;
+      const dayDone = { ...((state.done || {})[date] || {}), [el.dataset.todo]: el.checked };
+      const done = { [date]: dayDone };   // only the current report's ticks are kept
+      state = { ...state, done };
+      S.writeState("done", done);
+      el.closest("li").classList.toggle("done", el.checked);
+      $("open-n").textContent = openCount(state.report, dayDone);
+      pushSync({ withConfigOnly: true });
+      return;
+    }
+    if (el.id === "time" && /^\d\d:\d\d$/.test(el.value)) return setConfig({ time: el.value });
+    if (el.id === "maxTodos") { const n = Math.max(0, Math.min(50, parseInt(el.value, 10) || 0)); return setConfig({ maxTodos: n }); }
+    if (el.id === "harness" && AGENTS[el.value]) {
+      const c = config();
+      setConfig({ harness: el.value, models: c.models, model: c.models[el.value] || DEFAULT_MODELS[el.value] });
+      return drawSettings({ keepText: true });
+    }
+    if (el.id === "model") {
+      const c = config();
+      return setConfig({ model: el.value, models: { ...c.models, [c.harness]: el.value } });
+    }
+    if (el.dataset.proj) {
+      const set = new Set(config().projects);
+      el.checked ? set.add(el.dataset.proj) : set.delete(el.dataset.proj);
+      // Keep the sidebar's order; a chosen project that is closed stays chosen.
+      setConfig({ projects: projects.map((p) => p.id).filter((id) => set.has(id)).concat([...set].filter((id) => !projects.some((p) => p.id === id))) });
+      $("psummary").textContent = projectSummary(config());
+      if (!agentOptions) loadAgentOptions();
+    }
+  });
+
+  let focusTimer;
+  document.addEventListener("input", (e) => {
+    if (e.target.id === "filter") { filter = e.target.value; drawSettings({ keepText: true }); }
+    if (e.target.id === "focus") {
+      clearTimeout(focusTimer);
+      const v = e.target.value;
+      focusTimer = setTimeout(() => setConfig({ focus: v }), 500);
+    }
+  });
+  document.addEventListener("focusout", (e) => {
+    if (e.target.id === "focus" && e.target.value !== config().focus) { clearTimeout(focusTimer); setConfig({ focus: e.target.value }); }
+  });
+
+  // ---- boot --------------------------------------------------------------
+  new ResizeObserver(() => document.documentElement.style.setProperty("--head-h", `${$("head").offsetHeight}px`)).observe($("head"));
+  if (!S) {
+    if (window.__preview?.view === "settings") openSettings(); else drawReport();
+    drawBar();
+    return;
+  }
+  S.loadFonts?.(["Newsreader"]).then(() => drawReport(), () => {});
+  S.on("state", (st) => {
+    const before = JSON.stringify(state.config);
+    state = st || {};
+    if (view === "report") drawReport();
+    else if (JSON.stringify(state.config) !== before && !document.activeElement?.closest?.("#settings")) drawSettings();
+    drawBar();
+  });
+  addEventListener("slate:visibility", (e) => { primary = e.detail?.primary !== false; });
+  S.backend?.on?.("status", (v) => onStatus({ ...v, report: undefined }));
+  S.backend?.on?.("report", (r) => { if (primary) adoptReport(r, true); });
+  S.on("tab-settings", () => { drawBar(); if (view === "report") drawReport(); pushSync({ withConfigOnly: true }); });
+  S.on("projects", (v) => { projects = localOnly(v?.projects); if (view === "settings") drawSettings({ keepText: true }); soon(); });
+  S.on("sessions", (v) => { sessions = v || []; soon(); });
+  S.on("history", () => { S.listHistory?.().then((h) => { history = h || []; if (view === "report") drawReport(); soon(); }, () => {}); });
+  S.menu?.set([{ id: "run", label: "Run now" }, { id: "settings", label: "Settings" }], (id) => {
+    if (id === "run") runNow();
+    if (id === "settings") showSettings();
+  });
+
+  drawReport();
+  drawBar();
+  // A minute-by-minute redraw keeps "Next …" honest across midnight.
+  setInterval(drawBar, 60_000);
+  (async () => {
+    await snapshot();
+    if (view === "report") drawReport();
+    if (!config().projects.length && !state.report) openSettings();
+    await pushSync();
+  })();
+})();
+</script>
+</body>
+</html>

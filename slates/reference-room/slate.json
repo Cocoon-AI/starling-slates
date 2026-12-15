@@ -1,0 +1,10 @@
+{
+  "id": "starling.reference-room",
+  "version": "1.0.0",
+  "apiVersion": 25,
+  "name": "Reference Room",
+  "description": "An infinite canvas for images, notes and visual references, with cropping, grouping and optional compression.",
+  "icon": "ph:images",
+  "context": "app",
+  "tool": true
+}

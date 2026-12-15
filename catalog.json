@@ -46,6 +46,12 @@
       "tags": ["timer", "productivity"],
       "author": { "github": "crhinehart-sts", "name": "Chris Rhinehart" }
     },
+    "reference-room": {
+      "category": "focus",
+      "tags": ["images", "references", "canvas", "notes"],
+      "author": { "github": "crhinehart-sts", "name": "Chris Rhinehart" },
+      "dev": { "files": ["build.mjs", "layout.html", "ui.css", "ui.js", "TESTING.md"], "build": "build.mjs" }
+    },
     "subversion": {
       "category": "dev-tools",
       "tags": ["source-control", "subversion", "svn"],

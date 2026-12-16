@@ -1,6 +1,6 @@
 {
   "id": "starling.morning-report",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "apiVersion": 26,
   "name": "Morning Report",
   "description": "A ranked to-do list each morning, written by an agent from your sessions, PRs and worktrees",

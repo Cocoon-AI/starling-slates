@@ -50,7 +50,7 @@
   [hidden] { display: none !important; }
 
   /* ── bar: the week, what's next, run, settings ── */
-  #bar { display: flex; align-items: center; gap: 10px; min-height: 32px; }
+  #bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-height: 32px; }
   #bar .date { flex: none; margin-right: 2px; }
   .week { display: flex; gap: 2px; flex: none; }
   .week i { width: 14px; height: 18px; display: grid; place-items: center; font: 600 9px/1 var(--mono);
@@ -61,6 +61,7 @@
   .week i[data-done]::before { content: ""; position: absolute; top: -2px; right: -2px; width: 5px; height: 5px;
                                border-radius: 50%; background: var(--status-success); }
   #bar .grow { flex: 1; }
+  #pf { flex: 0 1 auto; min-width: 84px; max-width: 170px; text-overflow: ellipsis; }
   #status:empty { display: none; }
   #status { margin-top: 8px; font-size: 12px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #status[data-tone=err] { color: var(--status-error); }
@@ -180,6 +181,11 @@
   }
   @media (min-width: 760px) { #settings { max-width: 520px; } }
   @media (max-width: 340px) { .week { display: none; } }
+  #bar .brk { display: none; flex-basis: 100%; height: 0; order: 8; }
+  @media (max-width: 470px) {
+    #bar:has(#pf:not([hidden])) .brk { display: block; }
+    #bar #pf { order: 9; max-width: 100%; margin: -4px 0 0; }
+  }
   @media (prefers-reduced-motion: reduce) {
     #status .pulse { animation: none; }
     #toast, .todo li *, .gaps summary::before { transition: none; }
@@ -193,6 +199,8 @@
     <h1 class="date" id="date"></h1>
     <div class="week" id="week" aria-hidden="true"></div>
     <span class="grow"></span>
+    <span class="brk"></span>
+    <select class="sf-input" data-size="compact" id="pf" aria-label="Project" hidden></select>
     <button class="sf-button" data-size="compact" data-tone="quiet" id="stop" hidden>Stop</button>
     <button class="icon-btn" id="run" hidden aria-label="Run now" title="Run now"><i data-cf-icon="play"></i></button>
     <button class="icon-btn" id="gear" aria-label="Settings" aria-pressed="false" title="Settings"><i data-cf-icon="settings"></i></button>
@@ -452,7 +460,27 @@
     const days = (Date.now() - d.getTime()) / 86_400_000;
     return days < 6.5 ? d.toLocaleDateString("en-US", { weekday: "short" }) : d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
   };
-  const openCount = (R, done) => `${(R.todos || []).filter((t) => !done[t.id]).length} open`;
+  // The header's project filter: a project id from the report, or "" for all.
+  const pfOf = (R) => (state.filter && (R?.todos || []).some((t) => t.projectId === state.filter) ? state.filter : "");
+  const shownTodos = (R) => { const f = pfOf(R); return (R?.todos || []).filter((t) => !f || t.projectId === f); };
+  const openCount = (R, done) => `${shownTodos(R).filter((t) => !done[t.id]).length} open`;
+  function drawFilter() {
+    const sel = $("pf"), R = state.report;
+    const done = (R && state.done?.[R.date]) || {};
+    const by = new Map();
+    for (const t of R?.todos || []) {
+      const e = by.get(t.projectId) || { name: t.projectName || "Project", open: 0 };
+      if (!done[t.id]) e.open++;
+      by.set(t.projectId, e);
+    }
+    sel.hidden = view !== "report" || by.size < 2;
+    if (sel.hidden) return;
+    const all = [...by.values()].reduce((n, e) => n + e.open, 0);
+    const rows = [...by].sort((a, b) => b[1].open - a[1].open || a[1].name.localeCompare(b[1].name));
+    sel.innerHTML = `<option value="">All projects · ${all}</option>` +
+      rows.map(([id, e]) => `<option value="${esc(id)}">${esc(e.name)} · ${e.open}</option>`).join("");
+    sel.value = pfOf(R);
+  }
 
   function dawnSvg() {
     return `<svg viewBox="0 0 150 62" aria-hidden="true">
@@ -470,6 +498,7 @@
     const R = state.report;
     const c = config();
     $("lead").innerHTML = R?.headline && view === "report" ? `<p class="headline">${rich(R.headline)}</p>` : "";
+    drawFilter();
     if (!R) {
       const st = backend.status;
       const next = st?.next;
@@ -481,7 +510,7 @@
       return;
     }
     const done = (state.done && state.done[R.date]) || {};
-    const todos = R.todos || [];
+    const todos = shownTodos(R);
     const gaps = R.gaps || [];
     root.innerHTML = `
       <div class="sect"><span>Today</span><span id="open-n">${openCount(R, done)}</span></div>
@@ -508,6 +537,7 @@
     $("report").hidden = true;
     $("lead").innerHTML = "";
     $("settings").hidden = false;
+    drawFilter();
     drawSettings();
     loadAgentOptions();
   }
@@ -679,8 +709,14 @@
       S.writeState("done", done);
       el.closest("li").classList.toggle("done", el.checked);
       $("open-n").textContent = openCount(state.report, dayDone);
+      drawFilter();
       pushSync({ withConfigOnly: true });
       return;
+    }
+    if (el.id === "pf") {
+      state = { ...state, filter: el.value || null };
+      S?.writeState("filter", el.value || null);
+      return drawReport();
     }
     if (el.id === "time" && /^\d\d:\d\d$/.test(el.value)) return setConfig({ time: el.value });
     if (el.id === "maxTodos") { const n = Math.max(0, Math.min(50, parseInt(el.value, 10) || 0)); return setConfig({ maxTodos: n }); }

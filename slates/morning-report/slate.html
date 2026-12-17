@@ -61,7 +61,16 @@
   .week i[data-done]::before { content: ""; position: absolute; top: -2px; right: -2px; width: 5px; height: 5px;
                                border-radius: 50%; background: var(--status-success); }
   #bar .grow { flex: 1; }
-  #pf { flex: 0 1 auto; min-width: 84px; max-width: 170px; text-overflow: ellipsis; }
+  /* Starling's filter pull-down: outlined, icon, value, chevron; a native select on top does the picking. */
+  .pchip { position: relative; flex: 0 1 auto; display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 200px;
+    height: 28px; padding: 0 8px; border: 1px solid var(--border-subtle); border-radius: var(--radius-input, 6px);
+    color: var(--text-primary); font: 500 13px/1 var(--font-ui); }
+  .pchip:hover { background: var(--film-1); }
+  .pchip:focus-within { outline: 2px solid var(--accent-default); outline-offset: 1px; }
+  .pchip > i { flex: none; color: var(--text-secondary); font-size: 14px; }
+  .pchip > i:last-of-type { color: var(--text-muted); font-size: 12px; }
+  .pchip .v { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pchip select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; font: inherit; }
   #status:empty { display: none; }
   #status { margin-top: 8px; font-size: 12px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #status[data-tone=err] { color: var(--status-error); }
@@ -183,8 +192,8 @@
   @media (max-width: 340px) { .week { display: none; } }
   #bar .brk { display: none; flex-basis: 100%; height: 0; order: 8; }
   @media (max-width: 470px) {
-    #bar:has(#pf:not([hidden])) .brk { display: block; }
-    #bar #pf { order: 9; max-width: 100%; margin: -4px 0 0; }
+    #bar:has(.pchip:not([hidden])) .brk { display: block; }
+    #bar .pchip { order: 9; max-width: 100%; margin: -2px 0 0; }
   }
   @media (prefers-reduced-motion: reduce) {
     #status .pulse { animation: none; }
@@ -200,7 +209,7 @@
     <div class="week" id="week" aria-hidden="true"></div>
     <span class="grow"></span>
     <span class="brk"></span>
-    <select class="sf-input" data-size="compact" id="pf" aria-label="Project" hidden></select>
+    <label class="pchip" id="pfc" hidden><i data-cf-icon="folder"></i><span class="v" id="pfv"></span><i data-cf-icon="chevron-down"></i><select id="pf" aria-label="Project"></select></label>
     <button class="sf-button" data-size="compact" data-tone="quiet" id="stop" hidden>Stop</button>
     <button class="icon-btn" id="run" hidden aria-label="Run now" title="Run now"><i data-cf-icon="play"></i></button>
     <button class="icon-btn" id="gear" aria-label="Settings" aria-pressed="false" title="Settings"><i data-cf-icon="settings"></i></button>
@@ -473,13 +482,13 @@
       if (!done[t.id]) e.open++;
       by.set(t.projectId, e);
     }
-    sel.hidden = view !== "report" || by.size < 2;
-    if (sel.hidden) return;
-    const all = [...by.values()].reduce((n, e) => n + e.open, 0);
+    $("pfc").hidden = view !== "report" || by.size < 2;
+    if ($("pfc").hidden) return;
     const rows = [...by].sort((a, b) => b[1].open - a[1].open || a[1].name.localeCompare(b[1].name));
-    sel.innerHTML = `<option value="">All projects · ${all}</option>` +
+    sel.innerHTML = `<option value="">All projects</option>` +
       rows.map(([id, e]) => `<option value="${esc(id)}">${esc(e.name)} · ${e.open}</option>`).join("");
     sel.value = pfOf(R);
+    $("pfv").textContent = pfOf(R) ? by.get(pfOf(R)).name : "All projects";
   }
 
   function dawnSvg() {

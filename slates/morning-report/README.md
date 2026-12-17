@@ -10,7 +10,7 @@ worktrees, in the projects you choose. In a sidebar tab or a panel.
   Starling title) or pull request. Tick them off; the next report carries
   forward what's still true.
 - **A project filter** in the header, when the list spans more than one
-  project: all projects, or one, each with its open count.
+  project: all projects, or one (the menu shows each one's open count).
 - **The summary.** Two or three plain sentences on what moved and what's in
   the way.
 - **Your settings** (the gear): in a sidebar tab they are the tab's own

@@ -1,44 +1,117 @@
-# Preview a design with Starling themes
+# Preview a Starling design slate in different themes
 
-Use the floating theme picker to check a new slate design against the
-palettes in your local Starling installation. The builder writes a temporary
-copy of your HTML outside the repository. The source design, Starling settings
-and installed slates stay unchanged.
+The **Theme preview** toolbar lets you try the themes installed in Starling
+without changing your app preferences. It sits above the design and stays
+out of the slate package you ship.
 
-## Build a preview
+## Add the picker in Starling
 
-Use Node 24 and Starling on Linux. Run these commands from the repository
-root. There are no npm dependencies.
+Send this prompt to your project agent, replacing `DISPLAY NAME` with
+the name of your design slate.
 
-1. List the theme keys available in your installation.
+> Add the theme picker from `design-tools/` to my design slate “DISPLAY NAME”.
+> Preserve its name, title and edits. Update the same slate in Starling and
+> verify that I can switch themes and reset the preview.
 
-   ```sh
-   node design-tools/build-preview.mjs --list-themes
-   ```
+The preview starts with the theme selected in Starling when the agent
+builds it. Choose another theme from the menu or cycle through themes
+with the arrows. **Reset** restores the starting theme. Press **T** outside
+a text field to hide or show the toolbar.
 
-2. Supply your own self-contained HTML design. Replace `THEME_KEY` with
-   a key from the first column.
+If you change Starling's theme, ask the agent to refresh the picker on
+the same slate so **Reset** uses the new theme.
 
-   ```sh
-   node design-tools/build-preview.mjs draft.html --theme THEME_KEY
-   ```
+## Build and publish a preview
 
-3. Open the printed path in a browser. For a Starling design canvas, read
-   that file and pass its contents as `html` to `update_slate` with
-   `design: true`, the slate name, project ID and session ID.
+[build-preview.mjs](build-preview.mjs) writes a temporary HTML copy and
+prints its path. You can open that file in a browser. **Only the publish
+step changes the slate in Starling.**
 
-Both commands look for the `starling` executable on `PATH`. To select a
-specific installation, add `--starling /path/to/starling`. Point it at
-the application binary itself.
+The project agent runs the commands below from the repository root in
+a Linux Starling session with Node 24. Building requires no npm packages.
+For a local file, [prepare the HTML](#prepare-html-for-theme-switching)
+and skip to [Build the HTML](#build-the-html).
 
-The menu groups palettes by dark and light mode. Use the arrows to cycle,
-**Reset** to return to the chosen starting theme, and **T** to hide or
-restore the toolbar outside text fields.
+### Find the project design
 
-## Prepare your HTML
+```sh
+node design-tools/build-preview.mjs --list-designs
+```
 
-Include a head and a closing body tag. Bind colors to Starling variables
-so switching the palette updates the design immediately.
+Match the user's display name in the second column. Use the folder name
+from the first column as `NAME` in the commands below. The builder uses
+`project:NAME` to read that slate's current `slate.html` from Starling.
+
+### Build the HTML
+
+Choose the command that matches the source.
+
+| Source | Command |
+| --- | --- |
+| Project design without a picker | `node design-tools/build-preview.mjs project:NAME` |
+| Project design with a picker | `node design-tools/build-preview.mjs project:NAME --refresh` |
+| Local HTML file without a picker | `node design-tools/build-preview.mjs draft.html` |
+
+A refresh replaces only the generated `HOST` and `TOOLS` blocks. Keep
+design edits outside those markers. If you maintain the design in a
+local file, rebuild from that file after each edit. Generated previews
+contain installed theme colors, so keep them outside the repository.
+
+### Publish in Starling
+
+Read the entire file at the path printed by the builder. Call
+`mcp__starling__update_slate` with the following arguments.
+
+| Argument | Value |
+| --- | --- |
+| `projectId` | Current `STARLING_PROJECT_ID` |
+| `sessionId` | Current `STARLING_FLEET_ID` |
+| `name` | The slate's folder name, without `project:` |
+| `design` | `true` |
+| `html` | The complete generated HTML, including the original `<title>` |
+
+The temporary file is outside the project, so `htmlFile` cannot address
+it. Pass `keep: true` when the user wants to keep the slate.
+
+- **Existing design** — The call replaces the HTML and opens the panel.
+  Preserve the display name and `"design": {}` in `slate.json`. If the
+  design changed since the build, rebuild before publishing.
+- **New design from a local file** — Read the Starling slate guide's
+  `design` topic first. Use the user's chosen name for the development
+  preview and leave the shipping package unchanged.
+
+### Verify the result
+
+In the panel, open the picker, switch themes and press **Reset**. Check
+that the design's colors change and return to the starting theme.
+The [browser checks](#browser-checks) can exercise the controls offscreen.
+
+To compare the published HTML with a fresh build using Starling's current
+settings, run
+
+```sh
+node design-tools/build-preview.mjs project:NAME --check
+```
+
+This comparison runs in memory. It cannot tell whether the picker is visible.
+
+## Remove the picker
+
+To keep edits made in Starling and get a copy without the preview tools, run
+
+```sh
+node design-tools/build-preview.mjs project:NAME --unwrap
+```
+
+The command prints the path to the clean HTML. To remove the toolbar
+from the panel too, [publish that file](#publish-in-starling). A bare
+design canvas needs its own definitions for any theme variables it uses.
+
+## Prepare HTML for theme switching
+
+Use self-contained HTML with a `<head>`, a `<title>` and a closing `</body>`.
+Starling's design canvas provides neither SlateFoundation nor a live
+backend. Use CSS variables for the colors you want the picker to change.
 
 ```css
 body {
@@ -50,75 +123,104 @@ button { color: var(--accent-default); }
 code { font-family: var(--font-code); }
 ```
 
-The builder supplies the palette variables listed in
-[read-starling-palettes.mjs](read-starling-palettes.mjs). The preview uses
-the system UI and monospace font families. It embeds no font files.
-Use self-contained content for the design, since the preview supplies
-neither SlateFoundation nor a live backend.
-
-Keep editing the source and rebuild after changes. Each build creates a
-private directory under the system temporary directory. The preview includes
-the installed palette values, so keep it outside the repository and delete
-it when finished. The [toolbar](theme-preview/component.js) runs inside a
-shadow root in the generated document and stays out of the shipping slate.
-
-## How palettes are loaded
-
-Each build reads the embedded UI bundle in the installed Starling binary,
-decompresses it and extracts palette values and CSS token mappings as
-data. It never runs the bundled JavaScript or downloads themes. Rebuild
-after a Starling update to pick up palette changes.
-
-This reader depends on Starling’s internal asset format, tested on Linux
-with Starling 0.284.23. If the format is unsupported or the selected
-palette is missing, the command fails before writing the preview. There
-is no saved palette list. To check the reader and builder without a local
-installation, run `node --test test/design-tools.test.mjs`.
+The preview uses system UI and monospace fonts. See the
+[palette reader](read-starling-palettes.mjs) for supported color variables.
 
 ## Browser checks
 
-[check-preview.mjs](../scripts/check-preview.mjs) builds a small test
-page in memory. It checks the computed CSS tokens for every installed
-palette, menu sizing, keyboard navigation, cycling, reset, tool visibility
-and Shadow DOM isolation. This is a separate, optional browser run.
+Run these optional checks only on trusted previews. Both execute the
+supplied HTML in a [simulation of Starling's design frame](../scripts/lib/mount-design.mjs).
+They cannot capture the live panel. You can substitute the generated
+HTML path for `project:NAME` to test before publishing.
 
-Use Node 24, Playwright and Chromium. The script resolves Playwright
-from Node's module search path, including `NODE_PATH`. To install the
-browser dependencies outside the repository on Linux, run
+### WebKitGTK on Linux
 
-```sh
-tools="$HOME/.local/share/starling-preview-tests"
-npm install --prefix "$tools" playwright@1.62.1
-"$tools/node_modules/.bin/playwright" install chromium
-export NODE_PATH="$tools/node_modules"
-```
-
-Choose a starting key with `node design-tools/build-preview.mjs --list-themes`.
-Run from the repository root after replacing `THEME_KEY` with that key.
+WebKitGTK is Starling's browser engine on Linux. This check verifies
+that the picker is visible, opens the menu, counts the themes, switches
+themes and tests Reset. Run it in a graphical session with Python 3,
+PyGObject, GTK 3 and WebKit2 4.1 bindings.
 
 ```sh
-node scripts/check-preview.mjs --theme THEME_KEY
+node scripts/check-preview.mjs --webkit --design project:NAME
 ```
 
-Pass `--chromium /path/to/chromium` to use an existing browser executable,
-or `--starling /path/to/starling` to select the application binary. Add
-`--screenshots` to save screenshots in a new temporary directory outside
-the checkout. The script prints the directory it creates.
+### Chromium
 
-### Check The View
-
-To also run the [Fossil design checks](../scripts/lib/check-the-view.mjs),
-supply the HTML of a trusted local copy of The View. In a Linux Starling
-session for this project, use
+With Playwright available to Node and Chromium installed, run
 
 ```sh
-view="$HOME/.local/share/com.cocoon-ai.starling/projects/$STARLING_PROJECT_ID/slates/the-view/slate.html"
-node scripts/check-preview.mjs --theme THEME_KEY --the-view "$view"
+node scripts/check-preview.mjs --design project:NAME
 ```
 
-The runner removes the saved preview wrapper in memory and applies the
-current repository component. It checks selection across palette changes,
-diff layouts, hunk navigation, file previews, history, search and folding.
-It repeats the Fossil interactions on the clean design. The saved file
-stays unchanged. The runner executes the supplied page's JavaScript in
-headless Chromium, so use only designs you trust.
+This checks every installed theme, menu sizing, keyboard navigation,
+Reset and Shadow DOM isolation. Omit `--design project:NAME` to test the
+toolbar alone. For this repository's sample Fossil checkout, add
+`--fossil-demo` to exercise status, file selection, diffs and history.
+
+To install Playwright and its managed Chromium outside the repository, run
+
+```sh
+npm install --prefix ~/.local/share/starling-preview-tests playwright@1.62.1
+~/.local/share/starling-preview-tests/node_modules/.bin/playwright install chromium
+```
+
+### Reuse browser settings
+
+To reuse local paths, save the checker's arguments in the Git-ignored
+`design-tools/preview.local.json`. Replace `NAME` and the paths with
+your own values. Use absolute paths because the checker runs without
+shell expansion.
+
+```json
+[
+  "--design", "project:NAME",
+  "--playwright", "/path/to/node_modules/playwright",
+  "--chromium", "/path/to/chromium",
+  "--screenshots"
+]
+```
+
+For the installation above, set `--playwright` to the absolute path of
+`~/.local/share/starling-preview-tests/node_modules/playwright` and
+omit the `--chromium` flag and its path. Playwright will use its managed
+browser. The optional `--screenshots` flag saves screenshots outside the
+checkout and prints the directory.
+
+Run the checker with `--local` alone.
+
+```sh
+node scripts/check-preview.mjs --local
+```
+
+## Troubleshooting
+
+**The starting theme is wrong.** [Check the published preview](#verify-the-result).
+If Starling's theme has changed since the last build, refresh and publish
+the preview.
+
+**The builder cannot load the theme.** It reads `appPalette` from
+`~/.local/share/com.cocoon-ai.starling/settings.json` and matches it to
+the themes in the `starling` executable on `PATH`. Check that the key
+appears in `node design-tools/build-preview.mjs --list-themes`. Use
+`--starling /path/to/starling` to select a specific installation.
+Missing settings, an unknown theme or an unsupported bundle format stop
+the build. The reader was tested with Starling 0.284.23 on Linux.
+
+**The picker is missing.** Press **T** outside a text field to check
+whether the toolbar was hidden. If it stays hidden, run the
+[WebKitGTK check](#webkitgtk-on-linux). If `registered` is true and
+`shadow` is false, WebKit may have imported the host before registration.
+Keep the markup in a template and create the host after registration,
+as in [component.js](theme-preview/component.js).
+
+**Fonts load but colors are missing.** Check that the design uses the
+supported CSS variables. Starling imports head styles and body content
+into `#__cf_root` but omits head scripts. Keep the initial colors on
+`:root`, the theme key in `data-initial-palette` on the template and the
+container rule in [frame.css](theme-preview/frame.css).
+
+When maintaining the tools, inspect the installed loader with
+`node scripts/inspect-design-frame.mjs importNode` and test the builder
+with `node --test test/design-tools.test.mjs`. Follow the
+[repository script guidelines](../CONTRIBUTING.md#repository-scripts)
+for new checks.

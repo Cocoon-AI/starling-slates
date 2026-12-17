@@ -1,5 +1,6 @@
-// The builder puts the template and palette data in the element before registration.
-customElements.define("theme-preview-tools", class extends HTMLElement {
+// WebKitGTK can leave imported custom elements unupgraded. Create the host
+// in the live document after registration and connect it with its template.
+if (!customElements.get("theme-preview-tools")) customElements.define("theme-preview-tools", class extends HTMLElement {
   #listeners;
   #root = this.attachShadow({ mode: "open" });
 
@@ -7,10 +8,11 @@ customElements.define("theme-preview-tools", class extends HTMLElement {
     this.#listeners = new AbortController();
     const { signal } = this.#listeners;
     const root = this.#root;
-    root.replaceChildren(this.querySelector("template").content.cloneNode(true));
-    const themes = JSON.parse(this.querySelector('script[type="application/json"]').textContent);
+    const template = this.querySelector("template");
+    root.replaceChildren(template.content.cloneNode(true));
+    const themes = JSON.parse(root.querySelector('script[type="application/json"]').textContent);
     const page = document.documentElement;
-    const initial = themes.find(theme => theme.key === page.dataset.palette);
+    const initial = themes.find(theme => theme.key === template.dataset.initialPalette);
     const find = selector => root.querySelector(selector);
     const trigger = find("#themeButton");
     const menu = find("#themeMenu");
@@ -143,3 +145,10 @@ customElements.define("theme-preview-tools", class extends HTMLElement {
     this.#listeners.abort();
   }
 });
+
+{
+  const script = document.currentScript;
+  const toolbar = document.createElement("theme-preview-tools");
+  toolbar.append(script.previousElementSibling);
+  script.before(toolbar);
+}

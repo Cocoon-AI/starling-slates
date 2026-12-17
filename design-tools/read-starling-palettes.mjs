@@ -3,6 +3,7 @@
 import { accessSync, constants, readFileSync, statSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { brotliDecompressSync } from "node:zlib";
+import { starlingDataDir } from "../scripts/lib/preview-input.mjs";
 
 function findStarling() {
   for (const dir of process.env.PATH.split(delimiter)) {
@@ -64,6 +65,29 @@ function parsePalettes(source) {
 }
 
 export function readStarlingPalettes(file = findStarling()) {
+  return parsePalettes(readStarlingBundle(file));
+}
+
+// Read the preference on every build and check. Only installed palette data
+// goes into the preview. Never include settings contents in an error message.
+export function readStarlingThemes(file, settingsFile = join(starlingDataDir(), "settings.json")) {
+  const text = readFileSync(settingsFile, "utf8");
+  let key;
+  try {
+    key = JSON.parse(text)?.appPalette;
+  } catch {
+    throw Error(`Invalid JSON in Starling settings at ${settingsFile}.`);
+  }
+  if (typeof key !== "string" || !key.trim()) {
+    throw Error(`Missing or invalid appPalette in ${settingsFile}. Select a theme in Starling.`);
+  }
+  const palettes = readStarlingPalettes(file);
+  const initial = palettes.find(p => p.key === key);
+  if (!initial) throw Error("Starling's appPalette does not match an installed theme. Select a theme in Starling.");
+  return { palettes, initial };
+}
+
+export function readStarlingBundle(file = findStarling()) {
   const binary = readFileSync(file);
   // The hashed asset name immediately precedes its Brotli stream.
   const prefix = "/assets/index-";
@@ -74,7 +98,7 @@ export function readStarlingPalettes(file = findStarling()) {
       const bundle = brotliDecompressSync(binary.subarray(offset + asset[0].length), {
         maxOutputLength: 32 * 1024 * 1024,
       });
-      return parsePalettes(bundle.toString("utf8"));
+      return bundle.toString("utf8");
     }
     offset = binary.indexOf(prefix, offset + prefix.length);
   }

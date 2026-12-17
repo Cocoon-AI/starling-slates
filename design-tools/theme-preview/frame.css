@@ -6,6 +6,8 @@
   --radius-sm: 4px;
   --radius-input: 8px;
 }
+/* Starling inserts this container between the design's body and its children. */
+body > #__cf_root { display: contents; }
 html[data-preview-tools="open"] {
   box-sizing: border-box;
   height: 100%;

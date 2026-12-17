@@ -1,6 +1,16 @@
 // Expectations for the Harbor checkout in the saved design. No HTML or palettes are stored here.
 import assert from "node:assert/strict";
 
+export async function checkFossilColors(view, tokens) {
+  const colors = await view.evaluate(() => {
+    const body = getComputedStyle(document.body);
+    const nav = getComputedStyle(document.querySelector("nav"));
+    return [body.backgroundColor, body.color, nav.backgroundColor];
+  });
+  const rgb = hex => "rgb(" + hex.slice(1).match(/../g).map(n => parseInt(n, 16)).join(", ") + ")";
+  assert.deepEqual(colors, ["--bg-window", "--text-primary", "--bg-surface"].map(k => rgb(tokens[k])));
+}
+
 export async function selectDiff(page) {
   assert.equal(await page.locator(".file").count(), 8);
   assert.equal(await page.locator(".rev").count(), 6);

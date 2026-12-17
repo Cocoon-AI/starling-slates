@@ -779,6 +779,8 @@
   addEventListener("slate:visibility", (e) => { primary = e.detail?.primary !== false; });
   S.backend?.on?.("status", (v) => onStatus({ ...v, report: undefined }));
   S.backend?.on?.("report", (r) => { if (primary) adoptReport(r, true); });
+  // The program is about to run and wants Starling's current lists.
+  S.backend?.on?.("sync-request", () => pushSync());
   S.on("tab-settings", () => { drawBar(); if (view === "report") drawReport(); pushSync({ withConfigOnly: true }); });
   S.on("projects", (v) => { projects = localOnly(v?.projects); if (view === "settings") drawSettings({ keepText: true }); soon(); });
   S.on("sessions", (v) => { sessions = v || []; soon(); });

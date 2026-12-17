@@ -38,7 +38,10 @@ replaces it.
    (or one of their worktrees), git state for each worktree, and `gh pr list`
    for each project's GitHub repository (your PRs, reviews requested of you,
    PRs by branch). The window runs from the last report, between one and four
-   days. It writes this to `digest.json` in the slate's data folder.
+   days. Which sessions are still running comes from the slate's page: the
+   helper asks it for a current list before it starts, and with no page open
+   the report doesn't guess. It writes this to `digest.json` in the slate's
+   data folder.
 2. **Write.** It starts one headless agent run, with the agent and model you
    picked, in a run folder in the slate's data folder. The helper puts the
    digest there, with each in-window session's conversation (prompts and

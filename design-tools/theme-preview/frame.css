@@ -1,0 +1,25 @@
+/* These rules belong to the design canvas. Toolbar styles stay inside its shadow root. */
+:root {
+  --font-ui: system-ui;
+  --font-code: monospace;
+  --font-mono: monospace;
+  --radius-sm: 4px;
+  --radius-input: 8px;
+}
+html[data-preview-tools="open"] {
+  box-sizing: border-box;
+  height: 100%;
+  padding: 64px 14px 14px;
+  overflow: hidden;
+  background: var(--preview-canvas);
+}
+html[data-preview-tools="open"] body {
+  height: 100%;
+  margin: 0;
+  border-radius: var(--radius-input);
+  box-shadow: 0 0 0 1px var(--preview-edge), 0 3px 12px var(--preview-shadow);
+  overflow: hidden;
+}
+@media (max-width: 670px) {
+  html[data-preview-tools="open"] { padding: 61px 7px 7px; }
+}

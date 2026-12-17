@@ -1,0 +1,20 @@
+<section id="preview" class="row" aria-label="Starling theme preview">
+ <div class="row" id="themeLabel">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 2a10 10 0 0 0 0 20c1.7 0 2.4-1.7 1.4-3-1.4-2-.3-4 2-4H18c6.6 0 5.5-13-6-13Z"/><g fill="currentColor" stroke="none"><circle cx="6.7" cy="12.8" r="1.35"/><circle cx="8.6" cy="8.3" r="1.35"/><circle cx="13.1" cy="6.8" r="1.35"/><circle cx="17.5" cy="9.2" r="1.35"/></g></svg>
+  <span>Theme preview</span>
+ </div>
+ <div id="picker">
+  <button id="themeButton" aria-haspopup="menu" aria-controls="themeMenu" aria-expanded="false">
+   <span id="choice" class="row grow"></span>
+   <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m5 8 5 5 5-5"/></svg>
+  </button>
+  <div hidden id="themeMenu" role="menu" aria-label="Installed Starling themes"></div>
+ </div>
+ <div class="row cycle">
+  <button class="tiny" id="themePrev" aria-label="Previous theme" title="Previous theme"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m12 5-5 5 5 5"/></svg></button>
+  <button class="tiny" id="themeNext" aria-label="Next theme" title="Next theme"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m8 5 5 5-5 5"/></svg></button>
+ </div>
+ <button id="restoreTheme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" aria-hidden="true"><path d="M3 12a9 9 0 1 1 2.7 6.4M3 5v7h7"/></svg><span>Reset</span></button>
+<i class="divider"></i>
+<button id="hideTools" title="Hide preview tools · Press T to show again" aria-label="Hide preview tools. Press T to show again" aria-keyshortcuts="T"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M7 7h3"/></svg><span>Hide tools</span><kbd>T</kbd></button>
+</section>

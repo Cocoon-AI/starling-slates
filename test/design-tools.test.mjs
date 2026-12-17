@@ -77,8 +77,6 @@ test("the preview is removable, has no embedded fonts and supplies tokens before
   for (const [, script] of preview.matchAll(/<script>([\s\S]*?)<\/script>/g)) new Script(script);
   const clean = extractDesign(preview);
   assert.equal(clean, html);
-  const shipping = readFileSync(new URL("../slates/fossil/slate.html", import.meta.url), "utf8");
-  assert.doesNotMatch(shipping, /theme-preview-tools|restoreTheme/);
 });
 
 test("the configured appPalette determines both frame colors and the picker reset target without head scripts", t => {

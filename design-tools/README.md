@@ -154,8 +154,7 @@ node scripts/check-preview.mjs --design project:NAME
 
 This checks every installed theme, menu sizing, keyboard navigation,
 Reset and Shadow DOM isolation. Omit `--design project:NAME` to test the
-toolbar alone. For this repository's sample Fossil checkout, add
-`--fossil-demo` to exercise status, file selection, diffs and history.
+toolbar alone.
 
 To install Playwright and its managed Chromium outside the repository, run
 

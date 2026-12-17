@@ -1,54 +1,34 @@
 // Optional browser checks for the design tools. Run with --help for dependencies.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, realpathSync } from "node:fs";
-import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
-import { join, resolve, sep } from "node:path";
-import { parseArgs } from "node:util";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { buildPreview, extractDesign } from "../design-tools/build-preview.mjs";
 import { readStarlingThemes } from "../design-tools/read-starling-palettes.mjs";
-import { checkFossilColors, exerciseView, selectDiff, verifyDiff } from "./lib/check-fossil-demo.mjs";
+import { browserOptions, desktop, withChromium } from "./lib/browser.mjs";
 import { previewInput } from "./lib/preview-input.mjs";
 import { mountDesign } from "./lib/mount-design.mjs";
 
-const options = {
+const values = browserOptions(new URL("../design-tools/preview.local.json", import.meta.url), {
   starling: { type: "string" },
-  chromium: { type: "string" },
-  playwright: { type: "string" },
   design: { type: "string" },
-  "fossil-demo": { type: "boolean" },
-  screenshots: { type: "boolean" },
   webkit: { type: "boolean" },
-  help: { type: "boolean" },
-};
-// Load one explicit set of arguments. Never merge a local file into other runs.
-let args = process.argv.slice(2);
-if (args[0] === "--local") {
-  assert.equal(args.length, 1, "Use --local on its own.");
-  const file = new URL("../design-tools/preview.local.json", import.meta.url);
-  args = JSON.parse(readFileSync(file, "utf8"));
-  assert.ok(Array.isArray(args) && args.every(arg => typeof arg === "string"),
-    "Expected a JSON array of command-line arguments in preview.local.json.");
-}
-const { values } = parseArgs({ options, args });
+});
 if (values.help) {
   console.log(`Usage: node scripts/check-preview.mjs [--starling FILE] [--chromium FILE]
-       [--playwright PACKAGE_DIR] [--design HTML|project:NAME] [--screenshots] [--fossil-demo]
+       [--playwright PACKAGE_DIR] [--design HTML|project:NAME] [--screenshots]
    or: node scripts/check-preview.mjs --webkit --design HTML|project:NAME
    or: node scripts/check-preview.mjs --local
 
 --local reads arguments from design-tools/preview.local.json. See design-tools/README.md.
 
---design tests a trusted, wrapped design as supplied. Use --fossil-demo only
-for this project's sample Fossil checkout. Chromium requires Playwright.
+--design tests a trusted, wrapped design as supplied. Chromium requires Playwright.
 Use --webkit for an offscreen WebKitGTK check on Linux.`);
   process.exit(0);
 }
 
 const { palettes, initial } = readStarlingThemes(values.starling);
-const fossilDemo = values["fossil-demo"];
-if (values.webkit || fossilDemo) assert.ok(values.design, "Supply --design project:NAME or --design FILE.");
+if (values.webkit) assert.ok(values.design, "Supply --design project:NAME or --design FILE.");
 const saved = values.design && readFileSync(previewInput(values.design), "utf8");
 if (values.design !== undefined) {
   assert.ok(saved && extractDesign(saved) !== saved, "Expected a wrapped design. Build and publish the preview first.");
@@ -77,8 +57,7 @@ if (values.webkit) {
       shadow?.querySelector("#restoreTheme")?.click();
       return JSON.stringify({ errors, visible, count, start, changed, reset: palette(),
         host: !!host, shadow: !!shadow, registered: !!customElements.get("theme-preview-tools"),
-        bodyScripts: document.querySelectorAll("#__cf_root script").length,
-        files: document.querySelectorAll(".file").length });
+        bodyScripts: document.querySelectorAll("#__cf_root script").length });
     })()`;
   const report = JSON.parse(execFileSync("python3", [join(import.meta.dirname, "lib/check-webkit.py")], {
     input: JSON.stringify([mount, check]), encoding: "utf8", timeout: 16000,
@@ -90,19 +69,7 @@ if (values.webkit) {
   assert.equal(report.start, initial.key);
   assert.ok(palettes.some(t => t.key === report.changed && t.key !== initial.key));
   assert.equal(report.reset, initial.key);
-  if (fossilDemo) assert.equal(report.files, 8);
   process.exit(0);
-}
-const playwright = values.playwright === undefined ? "playwright" : resolve(values.playwright);
-const { chromium } = createRequire(import.meta.url)(playwright);
-const desktop = { width: 1200, height: 800 };
-let archive;
-if (values.screenshots) {
-  const temp = realpathSync(tmpdir());
-  const repo = resolve(import.meta.dirname, "..");
-  assert.ok(temp !== repo && !temp.startsWith(repo + sep), "Set TMPDIR outside the repository.");
-  archive = mkdtempSync(join(temp, "starling-check-"));
-  console.log("Screenshots in", archive);
 }
 
 async function checkTheme(page, theme) {
@@ -118,13 +85,7 @@ async function checkTheme(page, theme) {
   assert.deepEqual(actual, { key: theme.key, mode: theme.mode, tokens: theme.tokens });
 }
 
-function screenshots(page, prefix) {
-  return async name => {
-    if (archive) await page.screenshot({ path: join(archive, prefix + "-" + name + ".png") });
-  };
-}
-
-async function checkToolbar(page, capture, isView) {
+async function checkToolbar(page, capture) {
   const tools = page.locator("theme-preview-tools");
   const trigger = tools.locator("#themeButton");
   const menu = tools.locator("#themeMenu");
@@ -132,13 +93,11 @@ async function checkToolbar(page, capture, isView) {
   assert.equal(await menu.locator(".option").count(), palettes.length);
   await checkTheme(page, initial);
   await capture("desktop");
-  if (isView) await selectDiff(page);
 
   for (const theme of palettes) {
     await trigger.click();
     await menu.locator(`[data-key="${theme.key}"]`).click();
     await checkTheme(page, theme);
-    if (isView) await verifyDiff(page);
   }
   if (palettes.length > 1) {
     await click("themeNext");
@@ -164,7 +123,6 @@ async function checkToolbar(page, capture, isView) {
   await page.keyboard.press("t");
   assert.equal(await tools.isVisible(), true);
   await checkTheme(page, keyboardChoice);
-  if (isView) await verifyDiff(page);
 
   for (const width of [320, 390, 530, 540, 700, 900, 1200]) {
     await page.setViewportSize({ width, height: 550 });
@@ -179,49 +137,23 @@ async function checkToolbar(page, capture, isView) {
   await page.setViewportSize(desktop);
 }
 
-const browser = await chromium.launch({ executablePath: values.chromium });
-try {
-  const errors = [];
-  async function open(html, designFrame = false) {
-    const page = await browser.newPage({ viewport: desktop });
-    page.setDefaultTimeout(5000);
-    page.on("pageerror", err => errors.push(err));
-    await page.route("**/*", route => route.abort());
-    if (designFrame) {
-      // The design canvas copies head styles and body markup into its own document.
-      // A standalone navigation also executes head scripts, hiding initialization bugs.
-      await page.setContent('<!doctype html><body><div id="__cf_root"></div>');
-      await page.evaluate(mountDesign, html);
-    } else await page.setContent(html);
-    return page;
-  }
-
-  // Overlapping IDs exercise Shadow DOM isolation on a page independent of Fossil.
+await withChromium(values, async newPage => {
+  // Overlapping IDs exercise Shadow DOM isolation.
   const probe = '<!doctype html><html><head><title>Probe</title></head><body>' +
     '<input id="themeButton"><button id="restoreTheme">Untouched</button></body></html>';
-  const page = await open(buildPreview(probe, { initial, palettes }));
-  await checkToolbar(page, screenshots(page, "toolbar"), false);
+  const { page, capture } = await newPage("toolbar");
+  await page.setContent(buildPreview(probe, { initial, palettes }));
+  await checkToolbar(page, capture);
   await page.locator("body > input").press("t");
   assert.equal(await page.locator("theme-preview-tools").isVisible(), true);
   assert.equal(await page.locator("body > button").innerText(), "Untouched");
   console.log(`Checked ${palettes.length} installed palettes, menu sizing, keyboard and isolation.`);
 
   if (saved) {
-    const view = await open(saved, true);
-    const capture = screenshots(view, "view");
-    if (fossilDemo) await checkFossilColors(view, initial.tokens);
-    await checkToolbar(view, capture, fossilDemo);
+    const design = await newPage("design");
+    await design.page.setContent('<!doctype html><body><div id="__cf_root"></div>');
+    await design.page.evaluate(mountDesign, saved);
+    await checkToolbar(design.page, design.capture);
     console.log("Checked the theme picker on", values.design);
-    if (fossilDemo) {
-      await exerciseView(view, capture);
-      const clean = await open(extractDesign(saved));
-      assert.equal(await clean.locator("theme-preview-tools").count(), 0);
-      await selectDiff(clean);
-      await exerciseView(clean, async () => {});
-      console.log("Checked the Fossil demo with and without preview tools.");
-    }
   }
-  if (errors.length) throw new AggregateError(errors, "Browser errors");
-} finally {
-  await browser.close();
-}
+});

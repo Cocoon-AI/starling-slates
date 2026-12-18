@@ -539,7 +539,12 @@ async function parseCodex(path, scopes) {
     const p = r.payload || {};
     if (r.timestamp) s.first ??= r.timestamp;
     if (r.type === "session_meta") {
+      // A fork copies its parent's history, parent's session_meta included:
+      // the first one is this rollout's own.
+      if (sawMeta) return;
       sawMeta = true;
+      // A sub-agent thread an agent spawned is part of that agent's session, not one of theirs.
+      if (p.thread_source === "subagent" || p.source?.subagent) { outside = true; return false; }
       s.id = p.id || p.session_id;
       s.cwd = p.cwd;
       s.branch = p.git?.branch || null;
@@ -624,7 +629,7 @@ function local(ts) {
   return isNaN(d) ? ts : `${dateKey(d)} ${hhmm(d)}`;
 }
 
-async function gather({ projects, since, snapshot, dir, liveKnown }) {
+async function gather({ projects, since, snapshot, dir }) {
   // Each chosen project's folders: its root, `<root>.worktrees`, and every git worktree.
   const scopes = await pool(projects, PARALLEL, async (p) => {
     const root = norm(p.path);
@@ -636,12 +641,21 @@ async function gather({ projects, since, snapshot, dir, liveKnown }) {
   phase("Reading sessions");
   const names = new Map(Object.entries(saved.names || {}));
   for (const h of snapshot?.history || []) if (h.sessionId && h.name) names.set(h.sessionId, h.name);
-  const live = new Map(liveKnown ? (snapshot?.sessions || []).filter((s) => s.sessionId).map((s) => [s.sessionId, s]) : []);
-  const raw = (await transcripts(scopes, since)).filter((s) => {
+  // Only open sessions, and not one a running session started and manages
+  // (a coordinator's worker): its questions go to that session, not to them.
+  const live = new Map((snapshot?.sessions || []).filter((s) => s.sessionId && !s.startedBy).map((s) => [s.sessionId, s]));
+  // An open session quiet since before the window may still be waiting on them.
+  const openSince = since - 7 * 86_400_000;
+  const found = (await transcripts(scopes, openSince)).filter((s) => {
+    if (!live.has(s.id)) return false;
     if (s.prompts[0]?.text.startsWith(MARKER) || s.prompts[0]?.text.startsWith("[evening-report]")) return false;
     // Metadata appended to an old transcript moves its mtime; judge by the last real turn.
-    return s.active && new Date(s.active).getTime() >= since;
+    return s.active && new Date(s.active).getTime() >= openSince;
   });
+  // One row per session: its longest transcript.
+  const byId = new Map();
+  for (const s of found) if (!byId.has(s.id) || s.turns > byId.get(s.id).turns) byId.set(s.id, s);
+  const raw = [...byId.values()];
 
   const sessions = [];
   const gitCache = new Map();
@@ -755,7 +769,7 @@ The report is a short headline and a ranked to-do list that clears their backlog
 
 ## What you have
 
-- ${digestPath}: \`projects\` (each chosen project's id, name, path, GitHub pull requests by them and asking for their review, and every worktree with uncommitted files, commits not on the default branch, push state and the branch's PRs), \`sessions\` (every agent session in the window: project, name, harness, cwd, branch, first prompt, last prompts, final assistant message, PR links, \`automated\`, git state, and \`live\` when it is running now — \`state\` "inputNeeded" means an agent is waiting on them, "finished" means it is done and unread; no \`live\` means they closed it, unless \`live_known\` is false, when nobody could tell which sessions are running), and \`previous\` (the last report's to-dos and which they ticked).
+- ${digestPath}: \`projects\` (each chosen project's id, name, path, GitHub pull requests by them and asking for their review, and every worktree with uncommitted files, commits not on the default branch, push state and the branch's PRs), \`sessions\` (their OPEN agent sessions, as of \`sessions_as_of\`, including ones quiet since before the window: project, name, harness, cwd, branch, first prompt, last prompts, final assistant message, PR links, \`automated\`, git state, and \`live\`, its state now — \`state\` "inputNeeded" means an agent is waiting on them, "finished" means it is done and unread; closed sessions, and sessions another running session started and manages, are left out on purpose), and \`previous\` (the last report's to-dos and which they ticked).
 - \`transcripts/\` beside the digest: each session's conversation without tool output (\`transcript\` names its file), for when a final message doesn't settle something. And read access to each chosen project's folders. Read only what you need.
 - Nothing else: no commands, no network, no writes, and no folders beyond these. The digest is fresh; trust its PR states.
 
@@ -763,7 +777,7 @@ The report is a short headline and a ranked to-do list that clears their backlog
 
 Work in workstreams: group sessions by branch, issue or PR. A branch with an implementing session plus \`automated\` reviewer sessions is ONE workstream. Drop one-shot probes and test chatter.
 
-A good to-do is something the PERSON should act on: a question an agent is waiting on, a review requested of them, a decision, merging or unblocking a green PR, testing merged work nobody checked, committing or discarding stranded changes (uncommitted or unpushed work, a finished branch with no PR), closing out finished sessions and worktrees. A closed session is over: its open questions and closing it are not to-dos; only work it left stranded is. Things an agent is still happily doing are not to-dos. Merged work that needs nothing is not a to-do. \`review/pr-*\` worktrees are checkouts of other people's PRs, not their work.
+A good to-do is something the PERSON should act on: a question an agent is waiting on, a review requested of them, a decision, merging or unblocking a green PR, testing merged work nobody checked, committing or discarding stranded changes (uncommitted or unpushed work, a finished branch with no PR), closing out finished sessions and worktrees. A previous to-do whose session isn't in \`sessions\` any more was closed or handed off: drop it unless a worktree or PR in the digest still needs them. Things an agent is still happily doing are not to-dos. Merged work that needs nothing is not a to-do. \`review/pr-*\` worktrees are checkouts of other people's PRs, not their work.
 
 Carry forward the previous report's unticked to-dos that are still true: set \`carried\` to the date they first appeared (their own \`carried\`, else the previous report's date). Drop ones that are done or moot.
 
@@ -1073,14 +1087,16 @@ async function runReport(trigger, held = false) {
     const since = Math.min(Date.now() - 24 * 3_600_000, Math.max(Date.now() - 96 * 3_600_000, prevAt || Date.now() - 72 * 3_600_000));
 
     phase("Gathering");
-    const g = await gather({ projects, since, snapshot, dir, liveKnown });
+    const g = await gather({ projects, since, snapshot, dir });
     if (running.cancelled) throw fail("cancelled", "Cancelled");
     const prevForDigest = prev ? {
       date: prev.date,
       todos: (prev.todos || []).map((t) => ({ text: t.text, why: t.why, projectId: t.projectId, carried: t.carried,
         done: !!snapshot?.done?.[prev.date]?.[t.id], refs: t.refs })),
     } : null;
-    const digest = { generated: `${today} ${hhmm(now)}`, window_start: local(new Date(since).toISOString()), live_known: liveKnown, projects: g.projects, sessions: g.sessions, previous: prevForDigest };
+    const digest = { generated: `${today} ${hhmm(now)}`, window_start: local(new Date(since).toISOString()),
+      sessions_as_of: snapshot?.at ? `${local(new Date(snapshot.at).toISOString())}${liveKnown ? "" : " (Starling's page didn't answer; this list may be out of date)"}` : null,
+      projects: g.projects, sessions: g.sessions, previous: prevForDigest };
     const digestPath = join(dir, "digest.json");
     writeJson(digestPath, digest);
     const schemaPath = join(dir, "schema.json");
@@ -1157,7 +1173,7 @@ const ops = {
           ? history.filter((h) => h?.sessionId).map(({ sessionId, name, projectId }) => ({ sessionId, name, projectId })).slice(0, 400)
           : saved.snapshot?.history || [],
         sessions: Array.isArray(sessions)
-          ? sessions.filter((s) => s?.sessionId).map(({ sessionId, fleetId, bucket }) => ({ sessionId, fleetId, bucket }))
+          ? sessions.filter((s) => s?.sessionId).map(({ sessionId, fleetId, bucket, startedBy }) => ({ sessionId, fleetId, bucket, startedBy: startedBy || null }))
           : saved.snapshot?.sessions || [],
         done: done && typeof done === "object" ? done : saved.snapshot?.done || {},
         at: Date.now(),

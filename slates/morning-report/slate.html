@@ -314,7 +314,7 @@
     const next = { ...config(), ...patch };
     state = { ...state, config: next };
     S?.writeState("config", next);
-    pushSync({ withConfigOnly: true });
+    pushSync({ withConfigOnly: true, sendConfig: true });
     drawBar();
   }
 
@@ -345,13 +345,16 @@
   }
 
   let syncTimer = null;
-  async function pushSync({ withConfigOnly } = {}) {
+  // Settings come from the sidebar tab, or from a change made in this frame:
+  // a panel copy's own saved settings must not replace the tab's.
+  async function pushSync({ withConfigOnly, sendConfig = inTab() } = {}) {
     if (!hasBackend()) return;
-    const payload = { config: config(), done: state.done || {} };
+    const payload = { done: state.done || {} };
+    if (sendConfig) payload.config = config();
     if (!withConfigOnly) Object.assign(payload, {
       projects: projects.map(({ id, name, path }) => ({ id, name, path })),
       history: history.map(({ sessionId, name, projectId }) => ({ sessionId, name, projectId })),
-      sessions: sessions.map(({ sessionId, fleetId, bucket }) => ({ sessionId, fleetId, bucket })),
+      sessions: sessions.map(({ sessionId, fleetId, bucket, startedBy }) => ({ sessionId, fleetId, bucket, startedBy: startedBy || null })),
     });
     else if (projects.length) payload.projects = projects.map(({ id, name, path }) => ({ id, name, path }));
     const v = await call("sync", payload).catch(() => null);

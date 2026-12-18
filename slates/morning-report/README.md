@@ -14,7 +14,8 @@ worktrees, in the projects you choose. In a sidebar tab or a panel.
 - **The summary.** Two or three plain sentences on what moved and what's in
   the way.
 - **Your settings** (the gear): in a sidebar tab they are the tab's own
-  settings; in a panel, the slate's settings page. The days and time it runs,
+  settings (a panel copy's own settings don't replace them); in a panel, the
+  slate's settings page. The days and time it runs,
   the agent that writes it and a model for each agent (each starts on a quick,
   inexpensive one: Haiku for Claude, GPT 6.2 Sol for Codex), the projects it
   may read (in a sidebar tab, all open projects unless you name some; in a
@@ -34,14 +35,17 @@ replaces it.
 **A run, step by step:**
 
 1. **Gather.** The helper reads the projects you chose, and only those: the
-   Claude Code and Codex transcripts whose working folder is in one of them
-   (or one of their worktrees), git state for each worktree, and `gh pr list`
-   for each project's GitHub repository (your PRs, reviews requested of you,
-   PRs by branch). The window runs from the last report, between one and four
-   days. Which sessions are still running comes from the slate's page: the
-   helper asks it for a current list before it starts, and with no page open
-   the report doesn't guess. It writes this to `digest.json` in the slate's
-   data folder.
+   Claude Code and Codex transcripts of your open sessions whose working
+   folder is in one of them (or one of their worktrees), git state for each
+   worktree, and `gh pr list` for each project's GitHub repository (your PRs,
+   reviews requested of you, PRs by branch). Closed sessions are left out, as
+   are sessions another running session started and manages (a
+   coordinator's workers) and Codex's sub-agent threads. The window runs
+   from the last report, between one and four days; an open session quiet
+   since before it still counts. Which sessions are open comes from the
+   slate's page: the helper asks it for a current list before it starts,
+   and with no page open it uses the last list it had. It writes this to
+   `digest.json` in the slate's data folder.
 2. **Write.** It starts one headless agent run, with the agent and model you
    picked, in a run folder in the slate's data folder. The helper puts the
    digest there, with each in-window session's conversation (prompts and

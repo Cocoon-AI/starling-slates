@@ -46,10 +46,10 @@ const projects = [...Object.values(P), { id: "p-x", name: "dotfiles", path: "/ho
   .map((p) => ({ ...p, nickname: null, host: "macos", active: false }));
 const next = new Date(today); next.setDate(today.getDate() + 1); next.setHours(7, 0, 0, 0);
 
-const light = `--bg-window:#f3eee3; --bg-surface:#fffdf8; --bg-raised:#f1ece1; --bg-input:#fffdf8; --border-subtle:#e6dfd0; --border-strong:#cdc3b0;
+const light = `--radius-input:6px; --bg-window:#f3eee3; --bg-surface:#fffdf8; --bg-raised:#f1ece1; --bg-input:#fffdf8; --border-subtle:#e6dfd0; --border-strong:#cdc3b0;
   --text-primary:#3a342b; --text-secondary:#6f6658; --text-muted:#9d9383; --accent-default:#a2631f; --status-error:#b1442d;
   --status-warn:#a06d0a; --status-success:#3f8a4f; color-scheme: light;`;
-const dark = `--bg-window:#121211; --bg-surface:#1a1a18; --bg-raised:#242421; --bg-input:#1f1f1d; --border-subtle:#2e2e2a; --border-strong:#45453f;
+const dark = `--radius-input:6px; --bg-window:#121211; --bg-surface:#1a1a18; --bg-raised:#242421; --bg-input:#1f1f1d; --border-subtle:#2e2e2a; --border-strong:#45453f;
   --text-primary:#e8e6df; --text-secondary:#b2afa4; --text-muted:#86837a; --accent-default:#8c86ff; --status-error:#e2695c;
   --status-warn:#e0a83a; --status-success:#5cbf7a; color-scheme: dark;`;
 
@@ -73,6 +73,8 @@ const stub = `<style>:root{${mode === "dark" ? dark : light} --font-ui: "Inter",
 // The app draws data-cf-icon elements itself; a stand-in for the ones the page uses.
 const ICONS = {
   play: '<polygon points="6 3 20 12 6 21 6 3"/>',
+  folder: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
+  "chevron-down": '<path d="m6 9 6 6 6-6"/>',
   settings: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
 };
 const icons = `<script>

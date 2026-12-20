@@ -296,7 +296,7 @@
   const now = () => want ?? (video.currentTime || 0);
   // before metadata no seek starts and no `seeked` comes, so there's nothing to wait for
   const go = () => { going = want; video.currentTime = want; if (!video.seeking) want = going = null; };
-  const seek = (t) => { if (!cur) return; want = Math.max(0, Math.min(cur.duration || 0, t)); if (!video.seeking) go(); paintTime(); };
+  const seek = (t) => { if (!cur || !Number.isFinite(t)) return; want = Math.max(0, Math.min(cur.duration || 0, t)); if (!video.seeking) go(); paintTime(); };
   // The web view may not repaint a paused <video> after a seek, so the frame is drawn over it.
   const still = $("still");
   function drawStill() {

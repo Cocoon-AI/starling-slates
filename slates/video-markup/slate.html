@@ -320,7 +320,7 @@
     if (want !== null && want !== going) go(); else want = going = null;
     paintTime();
   });
-  video.addEventListener("emptied", () => { want = going = null; });
+  for (const ev of ["emptied", "error", "abort"]) video.addEventListener(ev, () => { want = going = null; paintTime(); });
   video.addEventListener("click", togglePlay);
 
   const ruler = $("ruler");

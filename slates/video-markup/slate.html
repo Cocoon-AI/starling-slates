@@ -236,7 +236,7 @@
     if (blobUrl) URL.revokeObjectURL(blobUrl);
     blobUrl = URL.createObjectURL(new Blob(parts, { type: info.mime }));
     cur = { ...info, duration: 0 };
-    want = null; still.hidden = true;
+    want = going = null; still.hidden = true;
     video.src = blobUrl;
     await new Promise((res, rej) => { video.onloadedmetadata = res; video.onerror = () => rej(new Error("this video can't be played here (codec?)")); })
       .catch((e) => { placeholder("Couldn't play that video", e.message); throw e; });
@@ -294,7 +294,8 @@
   // move never lands on a frame when the video is slow to decode.
   let want = null, going = null;      // where the playhead is headed, and the seek now running
   const now = () => want ?? (video.currentTime || 0);
-  const go = () => { going = want; video.currentTime = want; };
+  // before metadata no seek starts and no `seeked` comes, so there's nothing to wait for
+  const go = () => { going = want; video.currentTime = want; if (!video.seeking) want = going = null; };
   const seek = (t) => { if (!cur) return; want = Math.max(0, Math.min(cur.duration || 0, t)); if (!video.seeking) go(); paintTime(); };
   // The web view may not repaint a paused <video> after a seek, so the frame is drawn over it.
   const still = $("still");
@@ -311,13 +312,15 @@
   const setSpeed = (i) => { video.playbackRate = SPEEDS[(i + SPEEDS.length) % SPEEDS.length]; $("speed").textContent = video.playbackRate + "×"; };
   $("speed").onclick = () => setSpeed(SPEEDS.indexOf(video.playbackRate) + 1);
   video.addEventListener("play", () => { $("play").textContent = "❚❚"; loop();
-    video.requestVideoFrameCallback(() => { if (!video.paused) still.hidden = true; }); });
+    const hide = () => { if (!video.paused) still.hidden = true; };
+    if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(hide); else video.addEventListener("playing", hide, { once: true }); });
   video.addEventListener("pause", () => { $("play").textContent = "▶"; if (!still.hidden) drawStill(); paintTime(); });
   video.addEventListener("seeked", () => {
     drawStill();
-    if (want !== null && want !== going) go(); else want = null;
+    if (want !== null && want !== going) go(); else want = going = null;
     paintTime();
   });
+  video.addEventListener("emptied", () => { want = going = null; });
   video.addEventListener("click", togglePlay);
 
   const ruler = $("ruler");

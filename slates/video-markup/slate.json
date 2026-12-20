@@ -1,6 +1,6 @@
 {
   "id": "starling.video-markup",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "apiVersion": 14,
   "name": "Video Markup",
   "description": "Watch a video, leave notes at moments in it, send them to an agent",

@@ -37,6 +37,8 @@
 
   .screen { flex: 1; min-height: 160px; position: relative; background: #000; display: flex; align-items: center; justify-content: center; }
   video { width: 100%; height: 100%; object-fit: contain; display: block; }
+  #still { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+  #still[hidden] { display: none; }
   .placeholder { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
                  gap: 10px; color: #c9c2b4; font-size: 13px; text-align: center; padding: 20px; }
   .placeholder b { font-family: var(--font-reading); font-size: 18px; color: #f2ede4; font-weight: 500; }
@@ -124,6 +126,7 @@
 
 <div class="screen" id="screen">
   <video id="video" playsinline preload="auto"></video>
+  <canvas id="still" hidden></canvas>
   <div class="placeholder" id="ph">
     <b>Open a video to mark it up</b>
     <div class="progress" id="prog" style="display:none"><i></i></div>
@@ -233,6 +236,7 @@
     if (blobUrl) URL.revokeObjectURL(blobUrl);
     blobUrl = URL.createObjectURL(new Blob(parts, { type: info.mime }));
     cur = { ...info, duration: 0 };
+    want = null; still.hidden = true;
     video.src = blobUrl;
     await new Promise((res, rej) => { video.onloadedmetadata = res; video.onerror = () => rej(new Error("this video can't be played here (codec?)")); })
       .catch((e) => { placeholder("Couldn't play that video", e.message); throw e; });
@@ -286,16 +290,34 @@
   $("load").onclick = () => { closeRecent(); loadVideo($("path").value).catch(() => {}); };
 
   // ---------- transport ----------
-  const seek = (t) => { if (!cur) return; video.currentTime = Math.max(0, Math.min(cur.duration || 0, t)); paintTime(); };
+  // One seek at a time, always to the newest spot: a drag that restarts the seek on every
+  // move never lands on a frame when the video is slow to decode.
+  let want = null, going = null;      // where the playhead is headed, and the seek now running
+  const now = () => want ?? (video.currentTime || 0);
+  const go = () => { going = want; video.currentTime = want; };
+  const seek = (t) => { if (!cur) return; want = Math.max(0, Math.min(cur.duration || 0, t)); if (!video.seeking) go(); paintTime(); };
+  // The web view may not repaint a paused <video> after a seek, so the frame is drawn over it.
+  const still = $("still");
+  function drawStill() {
+    if (!video.paused || !video.videoWidth) return;
+    if (still.width !== video.videoWidth || still.height !== video.videoHeight) { still.width = video.videoWidth; still.height = video.videoHeight; }
+    still.getContext("2d").drawImage(video, 0, 0, still.width, still.height);
+    still.hidden = false;
+  }
   const togglePlay = () => { if (!cur) return; if (video.paused) { closePop(); video.play(); } else video.pause(); };
   $("play").onclick = togglePlay;
-  $("back").onclick = () => seek(video.currentTime - 5);
-  $("fwd").onclick = () => seek(video.currentTime + 5);
+  $("back").onclick = () => seek(now() - 5);
+  $("fwd").onclick = () => seek(now() + 5);
   const setSpeed = (i) => { video.playbackRate = SPEEDS[(i + SPEEDS.length) % SPEEDS.length]; $("speed").textContent = video.playbackRate + "×"; };
   $("speed").onclick = () => setSpeed(SPEEDS.indexOf(video.playbackRate) + 1);
-  video.addEventListener("play", () => { $("play").textContent = "❚❚"; loop(); });
-  video.addEventListener("pause", () => { $("play").textContent = "▶"; paintTime(); });
-  video.addEventListener("seeked", paintTime);
+  video.addEventListener("play", () => { $("play").textContent = "❚❚"; loop();
+    video.requestVideoFrameCallback(() => { if (!video.paused) still.hidden = true; }); });
+  video.addEventListener("pause", () => { $("play").textContent = "▶"; if (!still.hidden) drawStill(); paintTime(); });
+  video.addEventListener("seeked", () => {
+    drawStill();
+    if (want !== null && want !== going) go(); else want = null;
+    paintTime();
+  });
   video.addEventListener("click", togglePlay);
 
   const ruler = $("ruler");
@@ -321,7 +343,7 @@
     if (!visible) { if (raf) cancelAnimationFrame(raf); raf = null; } else { paintTime(); if (!video.paused) loop(); }
   });
   function paintTime() {
-    const d = cur?.duration || 0, t = video.currentTime || 0;
+    const d = cur?.duration || 0, t = now();
     $("time").textContent = fmt(t) + " / " + fmt(d, false);
     const pct = d ? (t / d) * 100 : 0;
     $("fill").style.width = pct + "%";
@@ -392,7 +414,7 @@
   function openDraft() {
     if (!cur) return;
     video.pause();
-    draft = { t: Math.round(video.currentTime * 100) / 100 };
+    draft = { t: Math.round(now() * 100) / 100 };
     openId = "draft";
     drawFlags();
     pop.innerHTML =
@@ -603,7 +625,7 @@
     slate.tools.define("seek", {
       description: "Move the player to a time (seconds) and pause there.",
       input: { type: "object", additionalProperties: false, properties: { t: { type: "number", minimum: 0 } }, required: ["t"] },
-    }, ({ t }) => { if (!cur) throw noVideo(); video.pause(); seek(t); return { t: video.currentTime }; });
+    }, ({ t }) => { if (!cur) throw noVideo(); video.pause(); seek(t); return { t: now() }; });
   }
   const defineTools = () => { try { defineToolsNow(); } catch (e) { setStatus("Agent tools: " + (e.message || e)); } };
   slate.on("agent-connection", () => { drawLink(); defineTools(); });
@@ -617,10 +639,10 @@
     if (k === "Escape" && openId) { closePop(); return; }
     if (k === " ") { e.preventDefault(); togglePlay(); }
     else if (k === "n" || k === "N") { e.preventDefault(); openDraft(); }
-    else if (k === "ArrowLeft") { e.preventDefault(); seek(video.currentTime - (e.shiftKey ? 1 : 5)); }
-    else if (k === "ArrowRight") { e.preventDefault(); seek(video.currentTime + (e.shiftKey ? 1 : 5)); }
-    else if (k === ",") { video.pause(); seek(video.currentTime - 1 / 30); }
-    else if (k === ".") { video.pause(); seek(video.currentTime + 1 / 30); }
+    else if (k === "ArrowLeft") { e.preventDefault(); seek(now() - (e.shiftKey ? 1 : 5)); }
+    else if (k === "ArrowRight") { e.preventDefault(); seek(now() + (e.shiftKey ? 1 : 5)); }
+    else if (k === ",") { video.pause(); seek(now() - 1 / 30); }
+    else if (k === ".") { video.pause(); seek(now() + 1 / 30); }
     else if (k === "[") setSpeed(SPEEDS.indexOf(video.playbackRate) - 1);
     else if (k === "]") setSpeed(SPEEDS.indexOf(video.playbackRate) + 1);
   });

@@ -142,6 +142,15 @@ async function checkToolbar(page, capture) {
 }
 
 await withChromium(values, async newPage => {
+  // Give designs time to initialize while the independent probe runs.
+  // Work in Progress opens and focuses a sample menu shortly after mounting,
+  // which otherwise dismisses the theme picker during the first few clicks.
+  const design = saved && await newPage("design");
+  if (design) {
+    await design.page.setContent('<!doctype html><body><div id="__cf_root"></div>');
+    await design.page.evaluate(mountDesign, saved);
+  }
+
   // Overlapping IDs exercise Shadow DOM isolation.
   const probe = '<!doctype html><html><head><title>Probe</title></head><body>' +
     '<input id="themeButton"><button id="restoreTheme">Untouched</button></body></html>';
@@ -153,10 +162,8 @@ await withChromium(values, async newPage => {
   assert.equal(await page.locator("body > button").innerText(), "Untouched");
   console.log(`Checked ${palettes.length} installed palettes, menu sizing, keyboard and isolation.`);
 
-  if (saved) {
-    const design = await newPage("design");
-    await design.page.setContent('<!doctype html><body><div id="__cf_root"></div>');
-    await design.page.evaluate(mountDesign, saved);
+  if (design) {
+    await design.page.bringToFront();
     await checkToolbar(design.page, design.capture);
     console.log("Checked the theme picker on", values.design);
   }

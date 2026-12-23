@@ -4,6 +4,22 @@ The **Theme preview** toolbar lets you try the themes installed in Starling
 without changing your app preferences. It sits above the design and stays
 out of the slate package you ship.
 
+## Preview a local Slate
+
+Run this from the repository root with the path to a design or Slate.
+
+```sh
+node design-tools/build-preview.mjs path/to/slate.html
+```
+
+Open the temporary HTML path it prints. The picker stays available as you
+resize the window. On narrow screens the controls use icons to save space.
+The source file stays unchanged. Keep the generated copy out of your package.
+
+The wrapper supplies theme colors and controls. Slates that call Starling
+APIs still need a host or test adapter. For Fossil, use the
+[browser demo](../CONTRIBUTING.md#fossil-browser-demo) with `--preview`.
+
 ## Add the picker in Starling
 
 Send this prompt to your project agent, replacing `DISPLAY NAME` with
@@ -109,7 +125,8 @@ design canvas needs its own definitions for any theme variables it uses.
 
 ## Prepare HTML for theme switching
 
-Use self-contained HTML with a `<head>`, a `<title>` and a closing `</body>`.
+Use a full HTML document with a `<head>` and closing `</body>`, or a Slate
+fragment that begins with `<title>…</title>`.
 Starling's design canvas provides neither SlateFoundation nor a live
 backend. Use CSS variables for the colors you want the picker to change.
 
@@ -128,10 +145,11 @@ The preview uses system UI and monospace fonts. See the
 
 ## Browser checks
 
-Run these optional checks only on trusted previews. Both execute the
+Run these optional checks only on trusted designs. Both execute the
 supplied HTML in a [simulation of Starling's design frame](../scripts/lib/mount-design.mjs).
-They cannot capture the live panel. You can substitute the generated
-HTML path for `project:NAME` to test before publishing.
+They cannot capture the live panel. You can substitute a local HTML path
+for `project:NAME`. If the design has no picker, the checker adds it in
+memory for the test.
 
 ### WebKitGTK on Linux
 

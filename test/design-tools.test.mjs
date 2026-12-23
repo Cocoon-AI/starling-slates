@@ -79,6 +79,14 @@ test("the preview is removable, has no embedded fonts and supplies tokens before
   assert.equal(clean, html);
 });
 
+test("the picker wraps and restores a title-led Slate fragment byte for byte", t => {
+  const { themes } = fixture(t);
+  const fragment = '<title>Notes</title>\n<style>:root{--text-primary:#333}</style>\n<main>Notes</main>\n';
+  const preview = buildPreview(fragment, themes());
+  assert.match(preview, /theme-preview-tools/);
+  assert.equal(extractDesign(preview), fragment);
+});
+
 test("the configured appPalette determines both frame colors and the picker reset target without head scripts", t => {
   const { themes, select } = fixture(t);
   for (const { key, mode, tokens } of themes().palettes) {

@@ -28,14 +28,16 @@ function declarations({ mode, tokens }) {
 export function buildPreview(html, { palettes, initial } = readStarlingThemes()) {
   if (html.includes(marker)) throw Error("Already a preview. Use --refresh to replace the preview tools.");
   // Keep the source's encoding declaration ahead of the preview styles.
-  const head = /<head(?:\s[^>]*)?>(?:\s*(?:<meta\b[^>]*>|<!--.*?-->|<title>.*?<\/title>))*/is.exec(html);
-  const end = html.search(/<\/body\s*>\s*(?:<\/html\s*>)?\s*$/i);
-  if (!head || end < head.index) throw Error("Expected a self-contained HTML document with head and closing body.");
+  // Some Slates start with a title and rely on the browser's implicit head and body.
+  const fragment = /^\s*<title\b[^>]*>.*?<\/title>/is.exec(html);
+  const head = fragment ?? /<head(?:\s[^>]*)?>(?:\s*(?:<meta\b[^>]*>|<!--.*?-->|<title>.*?<\/title>))*/is.exec(html);
+  const end = fragment ? html.length : html.search(/<\/body\s*>\s*(?:<\/html\s*>)?\s*$/i);
+  if (!head || end < head.index) throw Error("Expected an HTML document with head and closing body, or a fragment starting with <title>.");
 
   // Starling mounts head styles and body content, omitting head scripts.
-  // Emit the chosen palette directly. Switching adds a more specific selector.
+  // Keep preview colors ahead of a design's own :root defaults, including on Reset.
   const styles = palettes.map(p => {
-    const selector = p === initial ? ":root" : `:root[data-palette="${p.key}"]`;
+    const selector = p === initial ? "html:root" : `html:root[data-palette="${p.key}"]`;
     return `${selector}{${declarations(p)}}`;
   });
   const environment = `

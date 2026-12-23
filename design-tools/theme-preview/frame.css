@@ -20,7 +20,7 @@ html[data-preview-tools="open"] body {
   margin: 0;
   border-radius: var(--radius-input);
   box-shadow: 0 0 0 1px var(--preview-edge), 0 3px 12px var(--preview-shadow);
-  overflow: hidden;
+  overflow: auto;
 }
 @media (max-width: 670px) {
   html[data-preview-tools="open"] { padding: 61px 7px 7px; }

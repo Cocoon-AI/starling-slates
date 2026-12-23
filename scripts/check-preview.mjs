@@ -22,17 +22,15 @@ if (values.help) {
 
 --local reads arguments from design-tools/preview.local.json. See design-tools/README.md.
 
---design tests a trusted, wrapped design as supplied. Chromium requires Playwright.
+--design tests trusted HTML, adding the picker in memory if absent. Chromium requires Playwright.
 Use --webkit for an offscreen WebKitGTK check on Linux.`);
   process.exit(0);
 }
 
 const { palettes, initial } = readStarlingThemes(values.starling);
 if (values.webkit) assert.ok(values.design, "Supply --design project:NAME or --design FILE.");
-const saved = values.design && readFileSync(previewInput(values.design), "utf8");
-if (values.design !== undefined) {
-  assert.ok(saved && extractDesign(saved) !== saved, "Expected a wrapped design. Build and publish the preview first.");
-}
+const source = values.design && readFileSync(previewInput(values.design), "utf8");
+const saved = source && extractDesign(source) === source ? buildPreview(source, { initial, palettes }) : source;
 if (values.webkit) {
   const mount = `
     const errors = [];
@@ -131,7 +129,13 @@ async function checkToolbar(page, capture) {
     assert.ok(box && box.x >= 0 && box.x + box.width <= width &&
       box.y >= 0 && box.y + box.height <= 550, `Clipped menu at ${width}px`);
     if (width === 390) await capture("mobile-menu");
-    await page.keyboard.press("Escape");
+    if (width <= 390 && palettes.length > 1) {
+      const other = palettes.find(theme => theme !== initial);
+      await menu.locator(`[data-key="${other.key}"]`).click();
+      await checkTheme(page, other);
+      await click("restoreTheme");
+      await checkTheme(page, initial);
+    } else await page.keyboard.press("Escape");
     assert.equal(await menu.isVisible(), false);
   }
   await page.setViewportSize(desktop);

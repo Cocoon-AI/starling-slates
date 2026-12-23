@@ -41,6 +41,11 @@ See [CONTRIBUTING.md](CONTRIBUTING.md): a folder, a catalog entry and a pull
 request. `node scripts/validate.mjs` checks the catalog and every slate folder
 with nothing to install, and CI runs the same check on every pull request.
 
+On Linux, use the [theme preview tools](design-tools/README.md) to try
+installed Starling themes on a temporary copy of a design. For example,
+run `node design-tools/build-preview.mjs slates/todays-wip-design/slate.html`
+and open the printed path in a browser.
+
 ## License
 
 [MIT](LICENSE). Fonts embedded in a slate keep their own license: Inter,

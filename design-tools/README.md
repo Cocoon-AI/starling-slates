@@ -6,19 +6,20 @@ out of the slate package you ship.
 
 ## Preview a local Slate
 
-Run this from the repository root with the path to a design or Slate.
+On Linux with Starling installed and Node.js 24 on your PATH, run this
+from the repository root to preview the [Work in Progress design board](../slates/todays-wip-design).
 
 ```sh
-node design-tools/build-preview.mjs path/to/slate.html
+node design-tools/build-preview.mjs slates/todays-wip-design/slate.html
 ```
 
 Open the temporary HTML path it prints. The picker stays available as you
 resize the window. On narrow screens the controls use icons to save space.
 The source file stays unchanged. Keep the generated copy out of your package.
 
-The wrapper supplies theme colors and controls. Slates that call Starling
-APIs still need a host or test adapter. For Fossil, use the
-[browser demo](../CONTRIBUTING.md#fossil-browser-demo) with `--preview`.
+Substitute your own design's HTML path to preview it. The wrapper supplies
+theme colors and controls. Slates that call Starling APIs still need a host
+or test adapter. The Work in Progress design board provides its own sample data.
 
 ## Add the picker in Starling
 
@@ -238,6 +239,4 @@ container rule in [frame.css](theme-preview/frame.css).
 
 When maintaining the tools, inspect the installed loader with
 `node scripts/inspect-design-frame.mjs importNode` and test the builder
-with `node --test test/design-tools.test.mjs`. Follow the
-[repository script guidelines](../CONTRIBUTING.md#repository-scripts)
-for new checks.
+with `node --test test/design-tools.test.mjs`.

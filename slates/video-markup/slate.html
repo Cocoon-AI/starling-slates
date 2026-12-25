@@ -234,13 +234,16 @@
     catch (e) { placeholder("Couldn't read that video", e.message || String(e)); throw e; }
     if (token !== loadToken) return null;
     if (blobUrl) URL.revokeObjectURL(blobUrl);
-    blobUrl = URL.createObjectURL(new Blob(parts, { type: info.mime }));
+    const blob = new Blob(parts, { type: info.mime });
+    blobUrl = URL.createObjectURL(blob);
     cur = { ...info, duration: 0 };
     want = going = null; still.hidden = true;
+    scrubber?.close(); scrubber = null; paintEpoch++; fails = 0;
     video.src = blobUrl;
     await new Promise((res, rej) => { video.onloadedmetadata = res; video.onerror = () => rej(new Error("this video can't be played here (codec?)")); })
       .catch((e) => { placeholder("Couldn't play that video", e.message); throw e; });
     cur.duration = video.duration;
+    makeScrubber(blob).then((s) => { if (token === loadToken) scrubber = s; else s?.close(); }, () => {});
     placeholder(null);
     slate.writeState("current", info.path);
     rememberRecent(info.path);
@@ -296,8 +299,15 @@
   const now = () => want ?? (video.currentTime || 0);
   // before metadata no seek starts and no `seeked` comes, so there's nothing to wait for
   const go = () => { going = want; video.currentTime = want; if (!video.seeking) want = going = null; };
-  const seek = (t) => { if (!cur || !Number.isFinite(t)) return; want = Math.max(0, Math.min(cur.duration || 0, t)); if (!video.seeking) go(); paintTime(); };
-  // The web view may not repaint a paused <video> after a seek, so the frame is drawn over it.
+  const seek = (t) => {
+    if (!cur || !Number.isFinite(t)) return;
+    want = Math.max(0, Math.min(cur.duration || 0, t));
+    if (!video.seeking) go();
+    if (video.paused && scrubber) showFrame(want);
+    paintTime();
+  };
+  // Paused, the frame is drawn over the <video>: after a seek the web view may keep showing (and
+  // handing drawImage) the frame it paused on, so where it can, the page decodes the frame itself.
   const still = $("still");
   function drawStill() {
     if (!video.paused || !video.videoWidth) return;
@@ -305,18 +315,237 @@
     still.getContext("2d").drawImage(video, 0, 0, still.width, still.height);
     still.hidden = false;
   }
+
+  // ---------- paused frames, decoded from the file (MP4 / MOV with WebCodecs) ----------
+  let scrubber = null;
+  let paintEpoch = 0;                      // bumped by a new video and by play: older decodes don't paint
+  let frameWant = null, framing = false;   // one decode at a time, always to the newest spot
+  let fails = 0;
+  function showFrame(t) {
+    frameWant = t;
+    if (framing) return;
+    framing = true;
+    (async () => {
+      while (frameWant !== null && scrubber) {
+        const at = frameWant, s = scrubber, epoch = paintEpoch; frameWant = null;
+        try { await s.frameAt(at, epoch); fails = 0; }
+        catch {
+          if (s !== scrubber) continue;                                 // a new video came in meanwhile
+          if (++fails >= 3) { s.close(); scrubber = null; }             // the <video> it is, then
+          if (epoch === paintEpoch) drawStill();
+        }
+      }
+      framing = false;
+    })();
+  }
+  function paintFrame(f, rot) {
+    if (!video.paused) return;
+    const w = f.displayWidth, h = f.displayHeight, side = rot % 180 !== 0;
+    const cw = side ? h : w, ch = side ? w : h;
+    if (still.width !== cw || still.height !== ch) { still.width = cw; still.height = ch; }
+    const g = still.getContext("2d");
+    g.setTransform(...({ 90: [0, 1, -1, 0, cw, 0], 180: [-1, 0, 0, -1, cw, ch], 270: [0, -1, 1, 0, 0, ch] }[rot] || [1, 0, 0, 1, 0, 0]));
+    g.drawImage(f, 0, 0, w, h);
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    still.hidden = false;
+  }
+  // The video track's samples from an MP4 / MOV's `moov`: where each is, when it shows, which are
+  // keyframes, and the decoder config. Null for anything else (WebM, fragmented MP4, other codecs).
+  async function readTrack(blob) {
+    const four = (dv, o) => String.fromCharCode(dv.getUint8(o), dv.getUint8(o + 1), dv.getUint8(o + 2), dv.getUint8(o + 3));
+    let moov = null;
+    for (let at = 0; at + 8 <= blob.size;) {
+      const dv = new DataView(await blob.slice(at, at + 16).arrayBuffer());
+      let size = dv.getUint32(0), hdr = 8;
+      if (size === 1) { size = Number(dv.getBigUint64(8)); hdr = 16; } else if (size === 0) size = blob.size - at;
+      if (size < hdr) return null;
+      if (four(dv, 4) === "moov") { moov = await blob.slice(at + hdr, at + size).arrayBuffer(); break; }
+      at += size;
+    }
+    if (!moov) return null;
+    const dv = new DataView(moov);
+    const kids = (b) => {
+      const out = [];
+      for (let o = b.s; o + 8 <= b.e;) {
+        let size = dv.getUint32(o), hdr = 8;
+        if (size === 1) { size = Number(dv.getBigUint64(o + 8)); hdr = 16; } else if (size === 0) size = b.e - o;
+        if (size < hdr || o + size > b.e) break;
+        out.push({ type: four(dv, o + 4), s: o + hdr, e: o + size });
+        o += size;
+      }
+      return out;
+    };
+    const kid = (b, type) => b && kids(b).find((k) => k.type === type);
+    const root = { s: 0, e: moov.byteLength };
+    const mvhd = kid(root, "mvhd");
+    const movieScale = mvhd ? dv.getUint32(mvhd.s + (dv.getUint8(mvhd.s) === 1 ? 20 : 12)) : 1;
+    for (const trak of kids(root).filter((k) => k.type === "trak")) {
+      const mdia = kid(trak, "mdia"), hdlr = kid(mdia, "hdlr");
+      if (!hdlr || four(dv, hdlr.s + 8) !== "vide") continue;
+      const mdhd = kid(mdia, "mdhd"), stbl = kid(kid(mdia, "minf"), "stbl");
+      const stsd = kid(stbl, "stsd"), stts = kid(stbl, "stts"), stsc = kid(stbl, "stsc"), stsz = kid(stbl, "stsz");
+      const ctts = kid(stbl, "ctts"), stss = kid(stbl, "stss"), stco = kid(stbl, "stco") || kid(stbl, "co64");
+      if (!mdhd || !stsd || !stts || !stsc || !stsz || !stco) return null;
+      const scale = dv.getUint32(mdhd.s + (dv.getUint8(mdhd.s) === 1 ? 20 : 12));
+      // rotation from the track matrix; the decoder hands back the stored, unrotated picture
+      const tkhd = kid(trak, "tkhd");
+      let rot = 0;
+      if (tkhd) {
+        const m = tkhd.s + (dv.getUint8(tkhd.s) === 1 ? 52 : 40);
+        rot = (Math.round(Math.atan2(dv.getInt32(m + 4), dv.getInt32(m)) * 2 / Math.PI) * 90 + 360) % 360;
+      }
+      // the edit list: an empty edit delays the track, the first real one says where it starts
+      let delay = 0, start = 0;
+      const elst = kid(kid(trak, "edts"), "elst");
+      if (elst) {
+        const v1 = dv.getUint8(elst.s) === 1;
+        for (let k = 0, o = elst.s + 8, n = dv.getUint32(elst.s + 4); k < n; k++, o += v1 ? 20 : 12) {
+          const dur = v1 ? Number(dv.getBigUint64(o)) : dv.getUint32(o), mt = v1 ? Number(dv.getBigInt64(o + 8)) : dv.getInt32(o + 4);
+          if (mt === -1) delay += dur / movieScale; else { start = mt; break; }
+        }
+      }
+      // the sample description: codec string and its config record
+      const entry = { type: four(dv, stsd.s + 12), s: stsd.s + 8 + 8 + 78, e: stsd.s + 8 + dv.getUint32(stsd.s + 8) };
+      const hex = (n) => n.toString(16).padStart(2, "0");
+      let codec, cfgBox;
+      if (entry.type === "avc1" || entry.type === "avc3") {
+        cfgBox = kid(entry, "avcC"); if (!cfgBox) return null;
+        const u = new Uint8Array(moov, cfgBox.s, 4);
+        codec = entry.type + "." + hex(u[1]) + hex(u[2]) + hex(u[3]);
+      } else if (entry.type === "hvc1" || entry.type === "hev1") {
+        cfgBox = kid(entry, "hvcC"); if (!cfgBox) return null;
+        const u = new Uint8Array(moov, cfgBox.s, 13);
+        let compat = dv.getUint32(cfgBox.s + 2), rev = 0;
+        for (let i = 0; i < 32; i++) { rev = (rev << 1) | (compat & 1); compat >>>= 1; }
+        const cons = [...u.slice(6, 12)]; while (cons.length && !cons[cons.length - 1]) cons.pop();
+        codec = entry.type + "." + ["", "A", "B", "C"][u[1] >> 6] + (u[1] & 31) + "." + (rev >>> 0).toString(16) +
+          "." + ((u[1] >> 5) & 1 ? "H" : "L") + u[12] + cons.map((b) => "." + b.toString(16)).join("");
+      } else return null;
+      // the sample table
+      const n = dv.getUint32(stsz.s + 8), fixed = dv.getUint32(stsz.s + 4);
+      if (!n) return null;
+      const size = new Uint32Array(n), cts = new Float64Array(n), off = new Float64Array(n), key = new Uint8Array(n);
+      for (let i = 0; i < n; i++) size[i] = fixed || dv.getUint32(stsz.s + 12 + 4 * i);
+      for (let k = 0, i = 0, t = 0, m = dv.getUint32(stts.s + 4); k < m; k++) {
+        const c = dv.getUint32(stts.s + 8 + 8 * k), d = dv.getUint32(stts.s + 12 + 8 * k);
+        for (let j = 0; j < c && i < n; j++, t += d) cts[i++] = t;
+      }
+      if (ctts) for (let k = 0, i = 0, m = dv.getUint32(ctts.s + 4); k < m; k++) {
+        const c = dv.getUint32(ctts.s + 8 + 8 * k), o = dv.getInt32(ctts.s + 12 + 8 * k);
+        for (let j = 0; j < c && i < n; j++) cts[i++] += o;
+      }
+      if (stss) for (let k = 0, m = dv.getUint32(stss.s + 4); k < m; k++) key[dv.getUint32(stss.s + 8 + 4 * k) - 1] = 1;
+      else key.fill(1);
+      const wide = stco.type === "co64", chunks = dv.getUint32(stco.s + 4);
+      const chunkAt = (c) => (wide ? Number(dv.getBigUint64(stco.s + 8 + 8 * c)) : dv.getUint32(stco.s + 8 + 4 * c));
+      for (let r = 0, i = 0, runs = dv.getUint32(stsc.s + 4); r < runs; r++) {
+        const first = dv.getUint32(stsc.s + 8 + 12 * r) - 1, per = dv.getUint32(stsc.s + 12 + 12 * r);
+        const last = r + 1 < runs ? dv.getUint32(stsc.s + 8 + 12 * (r + 1)) - 1 : chunks;
+        for (let c = first; c < last && i < n; c++) for (let j = 0, o = chunkAt(c); j < per && i < n; j++) { off[i] = o; o += size[i]; i++; }
+      }
+      // the colours the file is tagged with (`colr`), else what players assume untagged: BT.709 from
+      // 720 lines up, BT.601 below
+      const sd = dv.getUint16(stsd.s + 8 + 8 + 26) < 720;
+      const color = { primaries: sd ? "smpte170m" : "bt709", transfer: "bt709", matrix: sd ? "smpte170m" : "bt709" };
+      const colr = kid(entry, "colr");
+      if (colr && ["nclx", "nclc"].includes(four(dv, colr.s))) {
+        const pr = { 1: "bt709", 5: "bt470bg", 6: "smpte170m", 9: "bt2020", 12: "smpte432" }[dv.getUint16(colr.s + 4)];
+        const tf = { 1: "bt709", 6: "smpte170m", 8: "linear", 13: "iec61966-2-1", 16: "pq", 18: "hlg" }[dv.getUint16(colr.s + 6)];
+        const mx = { 0: "rgb", 1: "bt709", 5: "bt470bg", 6: "smpte170m", 9: "bt2020-ncl" }[dv.getUint16(colr.s + 8)];
+        if (pr) color.primaries = pr;
+        if (tf) color.transfer = tf;
+        if (mx) color.matrix = mx;
+      }
+      const order = Uint32Array.from(cts.keys()).sort((a, b) => cts[a] - cts[b]);
+      return { codec, description: new Uint8Array(moov.slice(cfgBox.s, cfgBox.e)), color, rot, scale, start, delay, size, cts, off, key, order };
+    }
+    return null;
+  }
+  async function makeScrubber(blob) {
+    if (typeof VideoDecoder === "undefined") return null;
+    const tr = await readTrack(blob);
+    if (!tr) return null;
+    const config = { codec: tr.codec, description: tr.description, optimizeForLatency: true };
+    if (!(await VideoDecoder.isConfigSupported(config)).supported) return null;
+    const us = (c) => Math.round((c * 1e6) / tr.scale);
+    let target = -1, kept = null, dec = null, closed = false;
+    const live = () => { if (closed) throw new Error("closed"); };
+    const fresh = () => {
+      dec = new VideoDecoder({
+        output: (f) => { if (f.timestamp === target && !kept) kept = f; else f.close(); },
+        error: () => {},
+      });
+    };
+    // WebKit's decoder labels its frames with the sRGB transfer curve (and HD colours for SD video)
+    // whatever the file says, which draws them a shade off the playing picture; a copy labelled with
+    // the file's colours draws true. The range it reports is already right.
+    const retag = async (f) => {
+      const cs = f.colorSpace;
+      if ((cs.transfer === tr.color.transfer && cs.matrix === tr.color.matrix && cs.primaries === tr.color.primaries) ||
+        !["NV12", "I420"].includes(f.format)) return f;
+      const buf = new Uint8Array(f.allocationSize());
+      const layout = await f.copyTo(buf);
+      return new VideoFrame(buf, { format: f.format, codedWidth: f.codedWidth, codedHeight: f.codedHeight, visibleRect: f.visibleRect,
+        displayWidth: f.displayWidth, displayHeight: f.displayHeight, timestamp: f.timestamp, layout, colorSpace: { ...cs.toJSON(), ...tr.color } });
+    };
+    fresh();
+    // the frame of sample `idx`, decoding samples `k` to `idx`; null if the decoder didn't give it
+    const decode = async (k, idx) => {
+      let a = Infinity, b = 0;
+      for (let i = k; i <= idx; i++) { a = Math.min(a, tr.off[i]); b = Math.max(b, tr.off[i] + tr.size[i]); }
+      const bytes = new Uint8Array(await blob.slice(a, b).arrayBuffer());
+      live();
+      if (dec.state === "closed") fresh();
+      dec.reset();
+      dec.configure(config);
+      target = us(tr.cts[idx]); kept?.close(); kept = null;
+      for (let i = k; i <= idx; i++) {
+        if (i > k && tr.cts[i] < tr.cts[k]) continue;   // shows before the keyframe: needs the GOP before
+        dec.decode(new EncodedVideoChunk({ type: tr.key[i] ? "key" : "delta", timestamp: us(tr.cts[i]), data: bytes.subarray(tr.off[i] - a, tr.off[i] - a + tr.size[i]) }));
+      }
+      try { await dec.flush(); } catch {}
+      const f = kept; kept = null;
+      if (closed) { f?.close(); live(); }
+      return f;
+    };
+    return {
+      // Decode from the keyframe before `t` up to the sample that shows at `t`, and paint it, unless a
+      // new video or play came in meanwhile (`epoch`).
+      async frameAt(t, epoch) {
+        const want = (t - tr.delay) * tr.scale + tr.start + tr.scale / 2000, o = tr.order;
+        let lo = 0, hi = o.length - 1;
+        if (tr.cts[o[0]] > want) hi = 0;
+        else while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (tr.cts[o[mid]] <= want) lo = mid; else hi = mid - 1; }
+        const idx = o[lo];
+        const keyBefore = (i) => { while (i > 0 && !tr.key[i]) i--; return i; };
+        // open GOPs: a frame that shows before its keyframe needs the GOP before it too
+        let k = keyBefore(idx);
+        while (k > 0 && tr.cts[idx] < tr.cts[k]) k = keyBefore(k - 1);
+        let f = await decode(k, idx);
+        if (!f && k > 0) f = await decode(keyBefore(k - 1), idx);   // one more GOP back, then give up
+        if (!f) throw new Error("no frame");
+        try {
+          let g = f;
+          try { g = await retag(f); } catch {}
+          try { if (!closed && epoch === paintEpoch) paintFrame(g, tr.rot); }
+          finally { if (g !== f) g.close(); }
+        } finally { f.close(); }
+      },
+      close() { closed = true; kept?.close(); kept = null; try { dec.close(); } catch {} },
+    };
+  }
   const togglePlay = () => { if (!cur) return; if (video.paused) { closePop(); video.play(); } else video.pause(); };
   $("play").onclick = togglePlay;
   $("back").onclick = () => seek(now() - 5);
   $("fwd").onclick = () => seek(now() + 5);
   const setSpeed = (i) => { video.playbackRate = SPEEDS[(i + SPEEDS.length) % SPEEDS.length]; $("speed").textContent = video.playbackRate + "×"; };
   $("speed").onclick = () => setSpeed(SPEEDS.indexOf(video.playbackRate) + 1);
-  video.addEventListener("play", () => { $("play").textContent = "❚❚"; loop();
+  video.addEventListener("play", () => { $("play").textContent = "❚❚"; loop(); paintEpoch++;
     const hide = () => { if (!video.paused) still.hidden = true; };
     if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(hide); else video.addEventListener("playing", hide, { once: true }); });
-  video.addEventListener("pause", () => { $("play").textContent = "▶"; if (!still.hidden) drawStill(); paintTime(); });
+  video.addEventListener("pause", () => { $("play").textContent = "▶"; if (!still.hidden) { if (scrubber) showFrame(now()); else drawStill(); } paintTime(); });
   video.addEventListener("seeked", () => {
-    drawStill();
+    if (!scrubber) drawStill();
     if (want !== null && want !== going) go(); else want = going = null;
     paintTime();
   });
@@ -458,9 +687,11 @@
   }
   function grabFrame() {
     if (!video.videoWidth) return null;
-    const w = Math.min(1280, video.videoWidth), h = Math.round(w * video.videoHeight / video.videoWidth);
+    // the still when it's up: it holds the frame at the playhead, the paused <video> may not
+    const src = still.hidden ? video : still, sw = still.hidden ? video.videoWidth : still.width, sh = still.hidden ? video.videoHeight : still.height;
+    const w = Math.min(1280, sw), h = Math.round(w * sh / sw);
     const c = document.createElement("canvas"); c.width = w; c.height = h;
-    c.getContext("2d").drawImage(video, 0, 0, w, h);
+    c.getContext("2d").drawImage(src, 0, 0, w, h);
     const tw = 320, th = Math.round(tw * h / w), t = document.createElement("canvas"); t.width = tw; t.height = th;
     t.getContext("2d").drawImage(c, 0, 0, tw, th);
     return { full: c.toDataURL("image/jpeg", 0.85), thumb: t.toDataURL("image/jpeg", 0.72) };

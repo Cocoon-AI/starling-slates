@@ -35,10 +35,51 @@
   .tbtn.accent { background: var(--accent-default); border-color: var(--accent-default); color: var(--on-fill); }
   .tbtn.danger { color: var(--status-error); }
 
-  .screen { flex: 1; min-height: 160px; position: relative; background: #000; display: flex; align-items: center; justify-content: center; }
+  .main { flex: 1; min-height: 160px; display: flex; }
+  .screen { flex: 1; min-width: 0; position: relative; background: #000; display: flex; align-items: center; justify-content: center; overflow: hidden; }
   video { width: 100%; height: 100%; object-fit: contain; display: block; }
   #still { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
   #still[hidden] { display: none; }
+  #ink { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  #ink.drawing { pointer-events: auto; cursor: crosshair; }
+  #ink[hidden], .inkbar[hidden], .tx[hidden] { display: none; }
+  .inkbar { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 5; display: flex; align-items: center; gap: 2px;
+            padding: 4px; background: var(--bg-raised); border: 1px solid var(--border-strong); border-radius: var(--radius-panel);
+            box-shadow: 0 8px 24px color-mix(in srgb, black 30%, transparent); }
+  .inkbar .tbtn { margin-left: 4px; }
+  .ib { width: 30px; height: 30px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-sm);
+        background: transparent; color: var(--text-secondary); cursor: pointer; }
+  .ib:hover { background: color-mix(in srgb, var(--text-primary) 10%, transparent); color: var(--text-primary); }
+  .ib[aria-pressed="true"] { background: var(--accent-default); color: var(--on-fill); }
+  .ib:disabled { opacity: .4; cursor: default; background: transparent; }
+  .ib svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  .ib .sw { width: 16px; height: 16px; border-radius: 50%; box-shadow: inset 0 0 0 1px color-mix(in srgb, black 40%, transparent); }
+  .ib.swb[aria-pressed="true"] { background: transparent; box-shadow: inset 0 0 0 2px var(--text-strong); }
+  .ib .dot { border-radius: 50%; background: currentColor; }
+  .rule { width: 1px; align-self: stretch; background: var(--border-subtle); margin: 2px 3px; }
+  .tbtn[aria-pressed="true"] { border-color: var(--accent-default); color: var(--accent-default); }
+
+  /* transcript */
+  .tx { width: 340px; flex: none; display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--border-subtle); background: var(--bg-surface); }
+  .tx-head { display: flex; align-items: center; gap: 6px; padding: 8px; border-bottom: 1px solid var(--border-subtle); }
+  .tx-head input { flex: 1; min-width: 0; height: 26px; padding: 0 8px; border-radius: var(--radius-input); border: 1px solid var(--border-subtle);
+                   background: var(--bg-input); color: var(--text-primary); font: inherit; font-size: 12px; }
+  .tx-head input:focus { outline: none; border-color: var(--accent-default); }
+  .tx-n { font-family: var(--font-code); font-size: 11px; color: var(--text-muted); white-space: nowrap; }
+  .tx-body { flex: 1; overflow: auto; padding: 4px 12px 16px; }
+  .seg { display: grid; grid-template-columns: 46px 1fr; gap: 6px; padding: 5px 0; }
+  .seg .ts { font-family: var(--font-code); font-size: 11px; color: var(--text-muted); border: 0; background: none; padding: 3px 0 0; text-align: left;
+             cursor: pointer; align-self: start; }
+  .seg .ts:hover { color: var(--accent-default); }
+  .seg .tw { font-family: var(--font-reading); font-size: 14px; line-height: 1.5; color: var(--text-secondary); }
+  .seg.now .tw { color: var(--text-strong); }
+  .w { cursor: pointer; border-radius: 3px; }
+  .w:hover { background: color-mix(in srgb, var(--accent-default) 16%, transparent); }
+  .w.on { background: color-mix(in srgb, var(--accent-default) 30%, transparent); color: var(--text-strong); }
+  .w.hit { background: color-mix(in srgb, var(--status-warn) 32%, transparent); }
+  .w.hit.cur { box-shadow: 0 0 0 2px var(--status-warn); }
+  .tx-empty { padding: 22px 8px; display: flex; flex-direction: column; align-items: center; gap: 10px; color: var(--text-muted); font-size: 12px; text-align: center; }
+  .tx-empty .progress { width: 80%; background: var(--border-subtle); }
   .placeholder { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
                  gap: 10px; color: #c9c2b4; font-size: 13px; text-align: center; padding: 20px; }
   .placeholder b { font-family: var(--font-reading); font-size: 18px; color: #f2ede4; font-weight: 500; }
@@ -75,7 +116,7 @@
   .flag:hover .cloth { filter: brightness(1.12); }
 
   /* the flag's popover */
-  .pop { position: fixed; z-index: 40; width: 340px; max-height: 60vh; display: none; flex-direction: column;
+  .pop { position: fixed; z-index: 40; width: 360px; max-height: 46vh; display: none; flex-direction: column;
          background: var(--bg-raised); border: 1px solid var(--border-strong); border-radius: var(--radius-panel);
          box-shadow: 0 14px 40px color-mix(in srgb, black 28%, transparent); }
   .pop.open { display: flex; }
@@ -105,6 +146,19 @@
   .tip { position: fixed; z-index: 50; max-width: 320px; padding: 6px 9px; border-radius: var(--radius-sm); font-size: 12px; line-height: 1.4;
          background: var(--bg-raised); color: var(--text-primary); border: 1px solid var(--border-strong);
          box-shadow: 0 6px 20px color-mix(in srgb, black 22%, transparent); pointer-events: none; display: none; white-space: pre-wrap; }
+  .selwrap { position: relative; display: inline-flex; }
+  .selwrap select { appearance: none; -webkit-appearance: none; padding-right: 22px; font-family: inherit; }
+  .selwrap::after { content: "▾"; position: absolute; right: 8px; top: 50%; transform: translateY(-50%); font-size: 10px;
+                    color: var(--text-muted); pointer-events: none; }
+  .atts { display: flex; flex-wrap: wrap; gap: 8px; }
+  .atts:empty { display: none; }
+  .att { position: relative; }
+  .pop .att img { width: 72px; height: 54px; object-fit: cover; margin: 0; cursor: default; border: 1px solid var(--border-subtle); }
+  .att.busy img { opacity: .55; }
+  .att button { position: absolute; top: -7px; right: -7px; width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--border-strong);
+                background: var(--bg-raised); color: var(--text-muted); font-size: 12px; line-height: 14px; padding: 0; cursor: pointer; }
+  .entry .imgs { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; padding: 4px 0 2px; }
+  .pop .entry .imgs img { margin: 0; cursor: default; border: 1px solid var(--border-subtle); }
   kbd { font-family: var(--font-code); font-size: 11px; padding: 0 4px; border: 1px solid var(--border-subtle); border-radius: 3px; }
 </style>
 </head>
@@ -124,14 +178,22 @@
   </div>
 </div>
 
+<div class="main">
 <div class="screen" id="screen">
   <video id="video" playsinline preload="auto"></video>
   <canvas id="still" hidden></canvas>
+  <canvas id="ink" hidden></canvas>
+  <div class="inkbar" id="inkbar" hidden></div>
   <div class="placeholder" id="ph">
     <b>Open a video to mark it up</b>
     <div class="progress" id="prog" style="display:none"><i></i></div>
     <span id="ph-note"></span>
   </div>
+</div>
+<aside class="tx" id="tx" hidden>
+  <div class="tx-head"><input id="tx-q" placeholder="Search" spellcheck="false" autocomplete="off"><span class="tx-n" id="tx-n"></span></div>
+  <div class="tx-body" id="tx-body"></div>
+</aside>
 </div>
 
 <div class="dock">
@@ -140,8 +202,11 @@
     <button class="tbtn" id="back" disabled data-tip="Back 5 s (←, Shift+← 1 s)">↺ 5</button>
     <button class="tbtn" id="fwd" disabled data-tip="Forward 5 s (→, Shift+→ 1 s)">5 ↻</button>
     <span class="time" id="time">0:00.0 / 0:00</span>
-    <button class="tbtn" id="speed" disabled data-tip="Playback speed ([ and ])">1×</button>
+    <span class="selwrap"><select class="tbtn" id="speed" disabled data-tip="Playback speed ([ and ])">
+      <option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option>
+      <option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option></select></span>
     <button class="tbtn accent" id="add" disabled data-tip="New comment at the playhead (N)">+ Comment</button>
+    <button class="tbtn" id="tx-btn" disabled aria-pressed="false" data-tip="Transcript (T)">Transcript</button>
     <span class="spacer"></span>
     <label class="hint" data-tip="Send only what the agent hasn't seen"><input type="checkbox" id="only-new" checked> only new</label>
     <span class="status" id="status"></span>
@@ -151,6 +216,7 @@
     <div class="ruler" id="ruler"><div class="rail"></div><div class="fill" id="fill"></div><div id="marks"></div></div>
     <div class="playhead" id="head"></div>
   </div>
+  <div id="popslot"></div>
 </div>
 
 <div class="pop" id="pop"></div>
@@ -248,8 +314,9 @@
     slate.writeState("current", info.path);
     rememberRecent(info.path);
     slate.setTitle?.("Markup · " + info.name);
-    for (const b of ["play", "back", "fwd", "speed", "add"]) $(b).disabled = false;
+    for (const b of ["play", "back", "fwd", "speed", "add", "tx-btn"]) $(b).disabled = false;
     render();
+    txLoad();
     return { path: info.path, name: info.name, duration: cur.duration, comments: notesOf(info.path).length };
   }
 
@@ -538,8 +605,10 @@
   $("play").onclick = togglePlay;
   $("back").onclick = () => seek(now() - 5);
   $("fwd").onclick = () => seek(now() + 5);
-  const setSpeed = (i) => { video.playbackRate = SPEEDS[(i + SPEEDS.length) % SPEEDS.length]; $("speed").textContent = video.playbackRate + "×"; };
-  $("speed").onclick = () => setSpeed(SPEEDS.indexOf(video.playbackRate) + 1);
+  // defaultPlaybackRate too: loading a video resets the rate to it
+  const setRate = (r) => { video.defaultPlaybackRate = video.playbackRate = r; $("speed").value = String(r); };
+  const setSpeed = (i) => setRate(SPEEDS[Math.max(0, Math.min(SPEEDS.length - 1, i))]);
+  $("speed").onchange = () => { setRate(+$("speed").value); $("speed").blur(); };
   video.addEventListener("play", () => { $("play").textContent = "❚❚"; loop(); paintEpoch++;
     const hide = () => { if (!video.paused) still.hidden = true; };
     if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(hide); else video.addEventListener("playing", hide, { once: true }); });
@@ -557,6 +626,7 @@
   ruler.addEventListener("pointerdown", (e) => {
     if (!cur) return;
     ruler.setPointerCapture(e.pointerId);
+    if (!video.paused) video.pause();     // scrubbing is looking for a frame
     seek(tAt(e.clientX));
     const move = (ev) => seek(tAt(ev.clientX));
     const up = () => { ruler.removeEventListener("pointermove", move); ruler.removeEventListener("pointerup", up); };
@@ -580,6 +650,8 @@
     const pct = d ? (t / d) * 100 : 0;
     $("fill").style.width = pct + "%";
     $("head").style.left = pct + "%";
+    if (openId) { const n = inkNear(); if (n !== inkWasNear) { inkWasNear = n; drawInk(); } }
+    txFollow(t);
   }
   function drawMarks() {
     const d = cur?.duration || 0, w = $("timeline").clientWidth || 600;
@@ -632,42 +704,55 @@
 
   // ---------- the popover ----------
   const pop = $("pop");
+  // The popover hangs under the timeline, in room the dock makes for it: the picture shrinks
+  // rather than being covered.
   function placePop() {
+    const slot = $("popslot");
+    if (!openId) { slot.style.height = "0px"; return; }
+    slot.style.height = pop.offsetHeight + 8 + "px";
+    const tl = $("timeline").getBoundingClientRect();
     const f = $("flags").querySelector(`[data-id="${openId}"]`);
     const r = (f || $("head")).getBoundingClientRect();
     pop.style.left = Math.max(8, Math.min(innerWidth - pop.offsetWidth - 8, r.left - 20)) + "px";
-    pop.style.top = Math.max(8, r.top - pop.offsetHeight - 10) + "px";
+    pop.style.top = tl.bottom + 2 + "px";
   }
+  new ResizeObserver(() => { if (openId) placePop(); }).observe(pop);
   function closePop() {
-    openId = null; draft = null;
+    openId = null; draft = null; attach = [];
+    inkReset();
     pop.classList.remove("open");
+    placePop();
     drawFlags();
   }
   function openDraft() {
     if (!cur) return;
     video.pause();
     draft = { t: Math.round(now() * 100) / 100 };
-    openId = "draft";
+    openId = "draft"; attach = [];
+    inkReset();
     drawFlags();
     pop.innerHTML =
       `<div class="pop-head"><button class="chip" data-seek="${draft.t}">${fmt(draft.t)}</button><span class="meta">New comment</span><button class="x" data-close>×</button></div>` +
-      `<div class="pop-foot"><textarea id="p-new" placeholder="What should change here?"></textarea>` +
+      `<div class="pop-foot"><div class="atts" id="p-atts"></div><textarea id="p-new" placeholder="What should change here?"></textarea>` +
       `<div class="row"><label data-tip="Attach a still of this frame"><input type="checkbox" id="p-frame" checked> frame</label>` +
+      `<button class="tbtn" id="p-draw" aria-pressed="false">Draw on screen</button>` +
       `<span class="spacer"></span><button class="tbtn" data-close>Cancel</button><button class="tbtn accent" id="p-save">Save</button></div>` +
-      `<span class="hint"><kbd>Enter</kbd> saves · <kbd>Shift+Enter</kbd> new line · <kbd>Esc</kbd> cancels</span></div>`;
+      `<span class="hint"><kbd>Enter</kbd> saves · <kbd>Shift+Enter</kbd> new line · <kbd>${MOD}V</kbd> image · <kbd>Esc</kbd> cancels</span></div>`;
     pop.classList.add("open");
     placePop();
     $("p-new").focus();
   }
   function openComment(id) {
     video.pause();
-    openId = id; draft = null;
+    openId = id; draft = null; attach = [];
+    inkReset();
     drawFlags();
     drawPop();
     pop.classList.add("open");
     placePop();
     const n = notesOf().find((x) => x.id === id);
     if (n) seek(n.t);
+    drawInk();
   }
   function drawPop() {
     const n = notesOf().find((x) => x.id === openId);
@@ -679,33 +764,96 @@
       `<div class="pop-body">${n.thumb ? `<img src="${n.thumb}" data-seek="${n.t}" alt="">` : ""}` +
       n.entries.map((e) => `<div class="entry" data-entry="${e.id}"><div class="who${e.by === "agent" ? " agent" : ""}">${e.by === "agent" ? "agent" : "you"}` +
         `${e.sent && e.by !== "agent" ? " · sent" : ""}<button data-del-entry="${e.id}" data-tip="Remove this part">remove</button></div>` +
-        `<div class="text" data-edit="${e.id}">${esc(e.text)}</div></div>`).join("") + `</div>` +
-      `<div class="pop-foot"><textarea id="p-add" placeholder="Add to this comment…"></textarea>` +
-      `<div class="row"><button class="tbtn danger" id="p-del">Delete comment</button><span class="spacer"></span><button class="tbtn accent" id="p-addbtn">Add</button></div></div>`;
+        (e.text || !e.images?.length ? `<div class="text" data-edit="${e.id}">${esc(e.text)}</div>` : "") +
+        (e.images?.length ? `<div class="imgs">${e.images.map((im) => `<img src="${im.thumb}" alt=""${im.marked ? ' data-tip="Markup"' : ""}>`).join("")}</div>` : "") +
+        `</div>`).join("") + `</div>` +
+      `<div class="pop-foot"><div class="atts" id="p-atts">${attHtml()}</div><textarea id="p-add" placeholder="Add to this comment…"></textarea>` +
+      `<div class="row"><button class="tbtn danger" id="p-del">Delete comment</button><span class="spacer"></span>` +
+      `<button class="tbtn" id="p-draw" aria-pressed="${ink.drawing}">Draw on screen</button><button class="tbtn accent" id="p-addbtn">Add</button></div></div>`;
     $("p-add").value = typed;
     placePop();
+    drawInk();
   }
-  function grabFrame() {
+  // An image goes to the helper in pieces (a protocol line is at most 1 MiB) and comes back as a
+  // path in its data folder: an app-context slate's own saveImage gives no path an agent can open.
+  async function storeImage(dataUrl) {
+    const m = /^data:image\/(png|jpeg|webp|gif);base64,/.exec(dataUrl);
+    if (!m) throw new Error("not an image");
+    const b64 = dataUrl.slice(m[0].length), id = uid() + uid(), ext = m[1] === "jpeg" ? "jpg" : m[1], STEP = 512 * 1024;
+    let r = {};
+    for (let i = 0; !r.path; i += STEP)
+      r = await slate.backend.call("imagePut", { id, ext, data: b64.slice(i, i + STEP), done: i + STEP >= b64.length });
+    return r.path;
+  }
+  const thumbOf = (dataUrl) => new Promise((res) => {
+    const im = new Image();
+    im.onload = () => {
+      const w = Math.min(480, im.naturalWidth), h = Math.max(1, Math.round(w * im.naturalHeight / im.naturalWidth));
+      const c = document.createElement("canvas"); c.width = w; c.height = h;
+      const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, w, h); g.drawImage(im, 0, 0, w, h);
+      res(c.toDataURL("image/jpeg", 0.8));
+    };
+    im.onerror = () => res(null);
+    im.src = dataUrl;
+  });
+
+  // ---------- pasted images, waiting in the open composer ----------
+  let attach = [];   // { key, thumb, path, saving, failed }
+  const MOD = /mac/i.test(navigator.platform) ? "⌘" : "Ctrl+";
+  const attHtml = () => attach.map((a) => `<span class="att${a.path ? "" : " busy"}"><img src="${a.thumb}" alt=""><button data-unattach="${a.key}">×</button></span>`).join("");
+  const drawAttach = () => { const box = $("p-atts"); if (box) { box.innerHTML = attHtml(); placePop(); } };
+  async function pasteImage() {
+    let img;
+    try { img = await slate.clipboardImage(); }
+    catch (e) { setStatus("Image not pasted: " + (e.code === "too-large" ? "over 5 MB" : e.message || e)); return; }
+    if (!img || !openId) return;
+    const a = { key: uid(), thumb: await thumbOf(img.dataUrl), path: null, failed: false };
+    if (!a.thumb) return;
+    a.saving = storeImage(img.dataUrl).then((p) => { a.path = p; drawAttach(); },
+      (e) => { a.failed = true; attach = attach.filter((x) => x !== a); drawAttach(); setStatus("Image not saved: " + (e.message || e)); });
+    attach.push(a);
+    drawAttach();
+  }
+  // The entry's images, from what's waiting; a path still being saved lands in the entry when it's done.
+  function takeAttach(noteId, entryId, p) {
+    const out = attach.filter((a) => !a.failed).map((a) => ({ key: a.key, thumb: a.thumb, path: a.path, ...(a.marked ? { marked: true } : {}) }));
+    for (const a of attach) if (!a.path && !a.failed)
+      a.saving.then(() => a.path && update(noteId, (n) => ({ ...n, entries: n.entries.map((e) => e.id !== entryId ? e
+        : { ...e, images: (e.images || []).map((im) => (im.key === a.key ? { ...im, path: a.path } : im)) }) }), p));
+    attach = [];
+    return out;
+  }
+
+  // the still when it's up: it holds the frame at the playhead, the paused <video> may not
+  function frameCanvas(max) {
     if (!video.videoWidth) return null;
-    // the still when it's up: it holds the frame at the playhead, the paused <video> may not
     const src = still.hidden ? video : still, sw = still.hidden ? video.videoWidth : still.width, sh = still.hidden ? video.videoHeight : still.height;
-    const w = Math.min(1280, sw), h = Math.round(w * sh / sw);
+    const w = Math.min(max, sw), h = Math.round(w * sh / sw);
     const c = document.createElement("canvas"); c.width = w; c.height = h;
     c.getContext("2d").drawImage(src, 0, 0, w, h);
+    return c;
+  }
+  function grabFrame() {
+    const c = frameCanvas(1280);
+    if (!c) return null;
+    const w = c.width, h = c.height;
     const tw = 320, th = Math.round(tw * h / w), t = document.createElement("canvas"); t.width = tw; t.height = th;
     t.getContext("2d").drawImage(c, 0, 0, tw, th);
     return { full: c.toDataURL("image/jpeg", 0.85), thumb: t.toDataURL("image/jpeg", 0.72) };
   }
   function saveDraft() {
     const text = $("p-new").value.trim();
-    if (!text || !draft) { closePop(); return; }
-    const p = cur.path, id = uid();
-    const note = { id, t: draft.t, entries: [{ id: uid(), text, by: "me", at: Date.now(), sent: false }] };
+    if ((!text && !attach.length && !ink.shapes.length) || !draft) { closePop(); return; }
+    const p = cur.path, id = uid(), eid = uid();
+    const entry = { id: eid, text, by: "me", at: Date.now(), sent: false };
+    takeInk(entry);
+    const images = takeAttach(id, eid, p);
+    if (images.length) entry.images = images;
+    const note = { id, t: draft.t, entries: [entry] };
     const shot = $("p-frame").checked ? grabFrame() : null;
     if (shot) {
       note.thumb = shot.thumb;
-      // still inside the click / Enter that saved it: saveImage needs the gesture
-      slate.saveImage(shot.full).then((r) => update(id, (n) => ({ ...n, frame: r.path }), p))
+      storeImage(shot.full).then((path) => update(id, (n) => ({ ...n, frame: path }), p))
         .catch((e) => setStatus("Frame not saved: " + (e.message || e)));
     }
     saveNotes([...notesOf(p), note], p);
@@ -713,9 +861,15 @@
   }
   function addToComment() {
     const text = $("p-add").value.trim();
-    if (!text) return;
+    if (!text && !attach.length && !ink.shapes.length) return;
     $("p-add").value = "";
-    update(openId, (n) => ({ ...n, entries: [...n.entries, { id: uid(), text, by: "me", at: Date.now(), sent: false }] }));
+    const id = openId, eid = uid(), entry = { id: eid, text, by: "me", at: Date.now(), sent: false };
+    takeInk(entry);
+    const images = takeAttach(id, eid, cur.path);
+    if (images.length) entry.images = images;
+    drawAttach();
+    inkStop();
+    update(id, (n) => ({ ...n, entries: [...n.entries, entry] }));
   }
   let delArmed = null;
   pop.addEventListener("click", (e) => {
@@ -723,6 +877,9 @@
     if (e.target.closest("[data-close]")) { closePop(); return; }
     if (e.target.id === "p-save") { saveDraft(); return; }
     if (e.target.id === "p-addbtn") { addToComment(); return; }
+    if (e.target.id === "p-draw") { if (ink.drawing) inkStop(); else inkStart(); return; }
+    const ua = e.target.closest("[data-unattach]");
+    if (ua) { attach = attach.filter((a) => a.key !== ua.dataset.unattach); drawAttach(); return; }
     if (e.target.id === "p-del") {
       // no confirm() in a sandboxed frame: a second click within 3 s deletes
       if (delArmed) { clearTimeout(delArmed); delArmed = null; const id = openId; closePop(); update(id, () => null); return; }
@@ -748,7 +905,7 @@
       const finish = (keep) => {
         if (done) return; done = true;
         const text = ta.value.trim();
-        if (keep && text && text !== entry.text)
+        if (keep && (text || entry.images?.length) && text !== entry.text)
           update(id, (m) => ({ ...m, entries: m.entries.map((x) => (x.id === eid ? { ...x, text, sent: false } : x)) }));
         else drawPop();
       };
@@ -763,7 +920,9 @@
   pop.addEventListener("keydown", (e) => {
     if (e.target.tagName !== "TEXTAREA" || (e.target.id !== "p-new" && e.target.id !== "p-add")) return;
     e.stopPropagation();
-    if (e.key === "Escape") { e.preventDefault(); closePop(); }
+    // the image read needs this key press; a text paste goes on as usual
+    if ((e.key === "v" || e.key === "V") && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey) pasteImage();
+    else if (e.key === "Escape") { e.preventDefault(); closePop(); }
     else if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       if (e.target.id === "p-new") saveDraft(); else addToComment();
@@ -776,9 +935,339 @@
   });
   document.addEventListener("pointerdown", (e) => {
     if (!e.target.closest(".file")) closeRecent();
-    if (openId && !e.target.closest(".pop, .flag, #add, .ruler")) closePop();
+    if (openId && !e.target.closest(".pop, .flag, #add, .ruler, #ink.drawing, .inkbar")) closePop();
   });
   $("add").onclick = openDraft;
+
+  // ---------- drawing on the frame, while a comment is open ----------
+  // Shapes are kept in the frame's own 0–1 coordinates (width as a share of its height), so they
+  // land in the same place whatever size the picture is drawn at.
+  const ICON = {
+    pen: '<path d="M3 15l1-3.5L11.5 4 14 6.5 6.5 14z"/><path d="M10 5.5 12.5 8"/>',
+    arrow: '<path d="M3 15 15 3"/><path d="M9.5 3H15v5.5"/>',
+    rect: '<rect x="2.5" y="4" width="13" height="10" rx="1.5"/>',
+    ellipse: '<ellipse cx="9" cy="9" rx="6.5" ry="5"/>',
+    undo: '<path d="M3.5 8.5h7a3.5 3.5 0 0 1 0 7H7"/><path d="M6 5.5 3 8.5l3 3"/>',
+    redo: '<path d="M14.5 8.5h-7a3.5 3.5 0 0 0 0 7H11"/><path d="m12 5.5 3 3-3 3"/>',
+    trash: '<path d="M3.5 5h11M7 5V3.5h4V5M5 5l.8 10h6.4L13 5"/>',
+  };
+  const svg = (n) => `<svg viewBox="0 0 18 18">${ICON[n]}</svg>`;
+  const TOOLS = [["pen", "Pen"], ["arrow", "Arrow"], ["rect", "Rectangle"], ["ellipse", "Ellipse"]];
+  const COLORS = [["#ff3b30", "Red"], ["#ffcc00", "Yellow"], ["#34c759", "Green"], ["#0a84ff", "Blue"], ["#ffffff", "White"], ["#111111", "Black"]];
+  const WIDTHS = [[0.005, "Thin", 4], [0.009, "Medium", 7], [0.016, "Thick", 11]];
+  const inkCv = $("ink"), inkbar = $("inkbar");
+  const ink = { shapes: [], past: [], future: [], drawing: false, base: null, tool: "pen", color: COLORS[0][0], width: WIDTHS[1][0], live: null };
+  let inkWasNear = false;
+  function inkReset() {
+    Object.assign(ink, { shapes: [], past: [], future: [], drawing: false, base: null, live: null });
+    inkCv.classList.remove("drawing");
+    inkbar.hidden = true;
+    drawInk();
+  }
+  const openT = () => (openId === "draft" ? draft?.t : notesOf().find((n) => n.id === openId)?.t);
+  const inkNear = () => { const t = openT(); return t != null && Math.abs(now() - t) < 0.06; };
+  // where the frame sits in the screen (object-fit: contain), in CSS pixels
+  function frameRect() {
+    const W = inkCv.clientWidth, H = inkCv.clientHeight;
+    const fw = still.hidden ? video.videoWidth : still.width, fh = still.hidden ? video.videoHeight : still.height;
+    if (!fw || !fh || !W || !H) return null;
+    const k = Math.min(W / fw, H / fh), w = fw * k, h = fh * k;
+    return { x: (W - w) / 2, y: (H - h) / 2, w, h };
+  }
+  function paintShapes(g, shapes, R) {
+    g.lineCap = g.lineJoin = "round";
+    for (const sh of shapes) {
+      const lw = Math.max(1.5, sh.w * R.h), P = ([x, y]) => [R.x + x * R.w, R.y + y * R.h];
+      g.strokeStyle = g.fillStyle = sh.c; g.lineWidth = lw;
+      g.beginPath();
+      if (sh.k === "pen") {
+        sh.p.forEach((pt, i) => { const [X, Y] = P(pt); if (i) g.lineTo(X, Y); else g.moveTo(X, Y); });
+        if (sh.p.length === 1) { const [X, Y] = P(sh.p[0]); g.arc(X, Y, lw / 2, 0, Math.PI * 2); g.fill(); continue; }
+        g.stroke();
+        continue;
+      }
+      const [ax, ay] = P(sh.a), [bx, by] = P(sh.b);
+      if (sh.k === "rect") g.strokeRect(Math.min(ax, bx), Math.min(ay, by), Math.abs(bx - ax), Math.abs(by - ay));
+      else if (sh.k === "ellipse") { g.ellipse((ax + bx) / 2, (ay + by) / 2, Math.abs(bx - ax) / 2, Math.abs(by - ay) / 2, 0, 0, Math.PI * 2); g.stroke(); }
+      else if (sh.k === "arrow") {
+        const ang = Math.atan2(by - ay, bx - ax), head = Math.max(10, lw * 3.6);
+        const ex = bx - Math.cos(ang) * head * 0.6, ey = by - Math.sin(ang) * head * 0.6;
+        g.moveTo(ax, ay); g.lineTo(ex, ey); g.stroke();
+        g.beginPath(); g.moveTo(bx, by);
+        g.lineTo(bx - head * Math.cos(ang - 0.45), by - head * Math.sin(ang - 0.45));
+        g.lineTo(bx - head * Math.cos(ang + 0.45), by - head * Math.sin(ang + 0.45));
+        g.closePath(); g.fill();
+      }
+    }
+  }
+  // the open comment's saved markup and what's being drawn now, while the playhead is on its frame
+  function drawInk() {
+    const near = openId && inkNear();
+    const saved = near && openId !== "draft" ? (notesOf().find((n) => n.id === openId)?.entries || []).flatMap((e) => e.marks || []) : [];
+    const shapes = near ? [...saved, ...ink.shapes, ...(ink.live ? [ink.live] : [])] : [];
+    inkCv.classList.toggle("drawing", !!(ink.drawing && near));
+    inkbar.hidden = !(ink.drawing && near);
+    if (!shapes.length && !(ink.drawing && near)) { inkCv.hidden = true; return; }
+    inkCv.hidden = false;
+    const dpr = devicePixelRatio || 1, W = inkCv.clientWidth, H = inkCv.clientHeight;
+    if (inkCv.width !== Math.round(W * dpr) || inkCv.height !== Math.round(H * dpr)) { inkCv.width = Math.round(W * dpr); inkCv.height = Math.round(H * dpr); }
+    const g = inkCv.getContext("2d");
+    g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, inkCv.width, inkCv.height);
+    const R = frameRect();
+    if (!R) return;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    paintShapes(g, shapes, R);
+  }
+  new ResizeObserver(drawInk).observe($("screen"));
+  function drawInkbar() {
+    inkbar.innerHTML =
+      TOOLS.map(([k, n]) => `<button class="ib" data-tool="${k}" aria-pressed="${ink.tool === k}" data-tip="${n}">${svg(k)}</button>`).join("") +
+      `<span class="rule"></span>` +
+      COLORS.map(([c, n]) => `<button class="ib swb" data-color="${c}" aria-pressed="${ink.color === c}" data-tip="${n}"><span class="sw" style="background:${c}"></span></button>`).join("") +
+      `<span class="rule"></span>` +
+      WIDTHS.map(([w, n, d]) => `<button class="ib" data-width="${w}" aria-pressed="${ink.width === w}" data-tip="${n}"><span class="dot" style="width:${d}px;height:${d}px"></span></button>`).join("") +
+      `<span class="rule"></span>` +
+      `<button class="ib" data-ink="undo" data-tip="Undo (${MOD}Z)"${ink.past.length ? "" : " disabled"}>${svg("undo")}</button>` +
+      `<button class="ib" data-ink="redo" data-tip="Redo (${MOD}⇧Z)"${ink.future.length ? "" : " disabled"}>${svg("redo")}</button>` +
+      `<button class="ib" data-ink="clear" data-tip="Clear"${ink.shapes.length ? "" : " disabled"}>${svg("trash")}</button>` +
+      `<button class="tbtn accent" data-ink="done">Done</button>`;
+  }
+  function inkStart() {
+    const t = openT();
+    if (t == null || !cur) return;
+    video.pause();
+    if (!inkNear()) seek(t);
+    ink.drawing = true;
+    document.activeElement?.blur?.();
+    drawInkbar(); drawInk();
+    const b = $("p-draw"); if (b) b.setAttribute("aria-pressed", "true");
+  }
+  function inkStop() {
+    ink.drawing = false; ink.live = null;
+    tip.style.display = "none";
+    drawInk();
+    const b = $("p-draw"); if (b) b.setAttribute("aria-pressed", "false");
+    ($("p-new") || $("p-add"))?.focus();
+  }
+  const inkChange = (next) => { ink.past.push(ink.shapes); ink.future = []; ink.shapes = next; drawInkbar(); drawInk(); };
+  function inkUndo() { if (!ink.past.length) return; ink.future.push(ink.shapes); ink.shapes = ink.past.pop(); drawInkbar(); drawInk(); }
+  function inkRedo() { if (!ink.future.length) return; ink.past.push(ink.shapes); ink.shapes = ink.future.pop(); drawInkbar(); drawInk(); }
+  inkbar.addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    if (b.dataset.tool) ink.tool = b.dataset.tool;
+    else if (b.dataset.color) ink.color = b.dataset.color;
+    else if (b.dataset.width) ink.width = +b.dataset.width;
+    else if (b.dataset.ink === "undo") return inkUndo();
+    else if (b.dataset.ink === "redo") return inkRedo();
+    else if (b.dataset.ink === "clear") return inkChange([]);
+    else if (b.dataset.ink === "done") return inkStop();
+    drawInkbar();
+  });
+  inkCv.addEventListener("pointerdown", (e) => {
+    if (!ink.drawing || e.button !== 0) return;
+    const R = frameRect(); if (!R) return;
+    e.preventDefault();
+    // the frame under the drawing, for the image the agent gets: taken once the frame is up
+    if (!ink.base) ink.base = frameCanvas(1920);
+    inkCv.setPointerCapture(e.pointerId);
+    const box = inkCv.getBoundingClientRect();
+    const at = (ev) => { const r4 = (v) => Math.round(Math.max(0, Math.min(1, v)) * 10000) / 10000;
+      return [r4((ev.clientX - box.left - R.x) / R.w), r4((ev.clientY - box.top - R.y) / R.h)]; };
+    const p0 = at(e);
+    ink.live = ink.tool === "pen" ? { k: "pen", c: ink.color, w: ink.width, p: [p0] } : { k: ink.tool, c: ink.color, w: ink.width, a: p0, b: p0 };
+    let lastX = e.clientX, lastY = e.clientY;
+    const move = (ev) => {
+      if (!ink.live) return;
+      if (ink.live.k === "pen") { if (Math.hypot(ev.clientX - lastX, ev.clientY - lastY) < 2) return; lastX = ev.clientX; lastY = ev.clientY; ink.live.p.push(at(ev)); }
+      else ink.live.b = at(ev);
+      drawInk();
+    };
+    const up = () => {
+      inkCv.removeEventListener("pointermove", move); inkCv.removeEventListener("pointerup", up); inkCv.removeEventListener("pointercancel", up);
+      const sh = ink.live; ink.live = null;
+      const tiny = sh && sh.k !== "pen" && Math.abs(sh.a[0] - sh.b[0]) * R.w < 3 && Math.abs(sh.a[1] - sh.b[1]) * R.h < 3;
+      if (sh && !tiny) inkChange([...ink.shapes, sh]); else drawInk();
+    };
+    inkCv.addEventListener("pointermove", move); inkCv.addEventListener("pointerup", up); inkCv.addEventListener("pointercancel", up);
+  });
+  // On save: the shapes go with the part, and the frame with them drawn in goes along as an image.
+  function takeInk(entry) {
+    if (!ink.shapes.length) return;
+    entry.marks = ink.shapes;
+    const base = ink.base || (inkNear() ? frameCanvas(1920) : null);
+    if (base) {
+      const c = document.createElement("canvas"); c.width = base.width; c.height = base.height;
+      const g = c.getContext("2d"); g.drawImage(base, 0, 0);
+      paintShapes(g, ink.shapes, { x: 0, y: 0, w: c.width, h: c.height });
+      const tw = Math.min(480, c.width), t = document.createElement("canvas"); t.width = tw; t.height = Math.round(tw * c.height / c.width);
+      t.getContext("2d").drawImage(c, 0, 0, t.width, t.height);
+      const a = { key: uid(), thumb: t.toDataURL("image/jpeg", 0.8), path: null, failed: false, marked: true };
+      a.saving = storeImage(c.toDataURL("image/jpeg", 0.9)).then((p) => { a.path = p; },
+        (e) => { a.failed = true; setStatus("Markup not saved: " + (e.message || e)); });
+      attach.push(a);
+    }
+    Object.assign(ink, { shapes: [], past: [], future: [], base: null, live: null });
+  }
+
+  // ---------- transcript ----------
+  const tx = { path: null, status: "none", segs: [], words: [], at: 0, of: 1, err: "", avail: null, on: -1, hits: [], hit: -1, scrolledAt: 0 };
+  const txShown = () => !$("tx").hidden;
+  const modelName = (id) => ({ "sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8": "Parakeet TDT 0.6B v2",
+    "sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8": "Parakeet TDT 0.6B", "sherpa-onnx-qwen3-asr-0.6B-int8": "Qwen3 ASR 0.6B" })[id] || (id || "").replace(/^sherpa-onnx-/, "");
+  async function txFetch(p) {
+    let from = 0, segs = [];
+    for (;;) {
+      const r = await slate.backend.call("transcript", { path: p, from });
+      if (r.none) return null;
+      segs = segs.concat(r.segments);
+      if (r.next == null) return segs;
+      from = r.next;
+    }
+  }
+  function txApply() {
+    const on = !!st().showTranscript;
+    $("tx").hidden = !on;
+    $("tx-btn").setAttribute("aria-pressed", String(on));
+  }
+  function txToggle() {
+    if (!cur) return;
+    slate.writeState("showTranscript", !st().showTranscript);
+    txApply();
+    if (txShown()) txLoad();
+  }
+  async function txLoad() {
+    if (!cur || !txShown()) return;
+    const p = cur.path;
+    if (tx.path !== p) Object.assign(tx, { path: p, status: "loading", segs: [], words: [], on: -1, hits: [], hit: -1, final: false });
+    else if (tx.status === "done" || tx.status === "running") return;
+    drawTx();
+    try {
+      const r = await slate.backend.call("transcript", { path: p, from: 0 });
+      if (cur?.path !== p) return;
+      if (r.none) {
+        tx.status = r.running ? "running" : "none";
+        if (!tx.avail) tx.avail = await slate.backend.call("transcriber", {}).catch((e) => ({ ok: false, reason: e.message || String(e) }));
+      } else {
+        const segs = r.next == null ? r.segments : await txFetch(p);
+        if (cur?.path !== p) return;
+        tx.segs = segs || []; tx.status = "done";
+      }
+    } catch (e) { tx.status = "failed"; tx.err = e.code === "not-approved" ? "Video Markup needs your OK to run its helper." : e.message || String(e); }
+    drawTx();
+  }
+  async function txStart() {
+    if (!cur) return;
+    Object.assign(tx, { status: "running", at: 0, of: 1, err: "" });
+    drawTx();
+    try { await slate.backend.call("transcribe", { path: cur.path }); }
+    catch (e) { tx.status = "failed"; tx.err = e.message || String(e); drawTx(); }
+  }
+  slate.backend.on?.("transcribe", (d) => {
+    if (!d || d.path !== cur?.path || tx.path !== d.path) return;
+    if (d.state === "running") {
+      tx.at = d.at; tx.of = d.of || 1;
+      if (tx.status !== "running") { tx.status = "running"; drawTx(); }
+      const bar = $("tx-body").querySelector(".progress i"), lbl = $("tx-pct");
+      if (bar) bar.style.width = Math.round((tx.at / tx.of) * 100) + "%";
+      if (lbl) lbl.textContent = Math.round((tx.at / tx.of) * 100) + "%";
+    } else if (d.state === "done") { tx.status = "loading"; tx.path = d.path; txReload(); }
+    else if (d.state === "cancelled") { tx.status = "none"; drawTx(); }
+    else { tx.status = "failed"; tx.err = d.error || "failed"; tx.final = d.code === "no-audio"; drawTx(); }
+  });
+  async function txReload() {
+    const p = cur?.path; if (!p) return;
+    const segs = await txFetch(p).catch(() => null);
+    if (cur?.path !== p) return;
+    tx.segs = segs || []; tx.status = "done";
+    drawTx();
+  }
+  function drawTx() {
+    const body = $("tx-body"), q = $("tx-q");
+    const done = tx.status === "done" && tx.segs.length;
+    q.style.display = done ? "" : "none";
+    $("tx-n").textContent = "";
+    tx.words = []; tx.on = -1;
+    if (tx.status === "loading") { body.innerHTML = ""; return; }
+    if (tx.status === "running") {
+      const pct = Math.round((tx.at / tx.of) * 100);
+      body.innerHTML = `<div class="tx-empty"><span>Transcribing · <span id="tx-pct">${pct}%</span></span><div class="progress"><i style="width:${pct}%"></i></div>` +
+        `<button class="tbtn" id="tx-cancel">Cancel</button></div>`;
+      return;
+    }
+    if (tx.status === "failed") { body.innerHTML = `<div class="tx-empty"><span>${esc(tx.err)}</span>${tx.final ? "" : '<button class="tbtn" id="tx-go">Try again</button>'}</div>`; return; }
+    if (tx.status === "none") {
+      body.innerHTML = tx.avail && !tx.avail.ok ? `<div class="tx-empty"><span>${esc(tx.avail.reason || "Transcription isn't available")}</span></div>`
+        : `<div class="tx-empty"><button class="tbtn accent" id="tx-go">Transcribe</button><span>${esc(modelName(tx.avail?.model))}</span></div>`;
+      return;
+    }
+    if (!tx.segs.length) { body.innerHTML = `<div class="tx-empty"><span>No speech found</span><button class="tbtn" id="tx-go">Transcribe again</button></div>`; return; }
+    let h = "";
+    tx.segs.forEach((g, si) => {
+      const ws = g.text.split(" ");
+      h += `<div class="seg" data-seg="${si}"><button class="ts" data-t="${g.s}">${fmt(g.s, false)}</button><div class="tw">` +
+        ws.map((w, wi) => `<span class="w" data-t="${g.w[wi] ?? g.s}">${esc(w)}</span>`).join(" ") + `</div></div>`;
+    });
+    body.innerHTML = h;
+    tx.words = [...body.querySelectorAll(".w")].map((el) => ({ t: +el.dataset.t, el, norm: el.textContent.toLowerCase().replace(/[^\p{L}\p{N}']/gu, "") }));
+    txSearch();
+    txFollow(now(), true);
+  }
+  $("tx-body").addEventListener("click", (e) => {
+    if (e.target.id === "tx-go") { txStart(); return; }
+    if (e.target.id === "tx-cancel") { slate.backend.call("cancelTranscribe", { path: cur.path }).catch(() => {}); return; }
+    const w = e.target.closest("[data-t]");
+    if (w) { seek(+w.dataset.t); tx.scrolledAt = 0; }
+  });
+  $("tx-body").addEventListener("wheel", () => { tx.scrolledAt = Date.now(); }, { passive: true });
+  $("tx-body").addEventListener("pointerdown", (e) => { if (e.target === $("tx-body")) tx.scrolledAt = Date.now(); });
+  // the word being said lights up; while playing, the list keeps it in view unless you've just scrolled
+  function txFollow(t, force) {
+    if (!tx.words.length || !txShown()) return;
+    let lo = 0, hi = tx.words.length - 1, i = -1;
+    while (lo <= hi) { const mid = (lo + hi) >> 1; if (tx.words[mid].t <= t + 0.05) { i = mid; lo = mid + 1; } else hi = mid - 1; }
+    if (i === tx.on && !force) return;
+    tx.words[tx.on]?.el.classList.remove("on");
+    tx.words[tx.on]?.el.closest(".seg").classList.remove("now");
+    tx.on = i;
+    const w = tx.words[i];
+    if (!w) return;
+    w.el.classList.add("on");
+    w.el.closest(".seg").classList.add("now");
+    if ((!video.paused || force) && Date.now() - tx.scrolledAt > 4000) scrollToWord(w.el);
+  }
+  function scrollToWord(el) {
+    const body = $("tx-body"), r = el.getBoundingClientRect(), b = body.getBoundingClientRect();
+    if (r.top < b.top + 40 || r.bottom > b.bottom - 40) body.scrollTop += r.top - b.top - b.height / 3;
+  }
+  function txSearch() {
+    for (const h of tx.hits) tx.words[h].el.classList.remove("hit", "cur");
+    tx.hits = []; tx.hit = -1;
+    const q = $("tx-q").value.toLowerCase().split(/\s+/).map((x) => x.replace(/[^\p{L}\p{N}']/gu, "")).filter(Boolean);
+    if (q.length && tx.words.length) {
+      for (let i = 0; i + q.length <= tx.words.length; i++)
+        if (q.every((x, j) => (j === q.length - 1 ? tx.words[i + j].norm.startsWith(x) || tx.words[i + j].norm.includes(x) : tx.words[i + j].norm === x)))
+          { tx.hits.push(i); for (let j = 0; j < q.length; j++) tx.words[i + j].el.classList.add("hit"); }
+    }
+    $("tx-n").textContent = q.length ? (tx.hits.length ? `${tx.hits.length}` : "0") : "";
+  }
+  function txJump(dir) {
+    if (!tx.hits.length) return;
+    tx.words[tx.hits[tx.hit]]?.el.classList.remove("cur");
+    tx.hit = (tx.hit + dir + tx.hits.length) % tx.hits.length;
+    const w = tx.words[tx.hits[tx.hit]];
+    w.el.classList.add("cur");
+    $("tx-n").textContent = `${tx.hit + 1}/${tx.hits.length}`;
+    tx.scrolledAt = Date.now();
+    scrollToWord(w.el);
+    seek(w.t);
+  }
+  $("tx-q").addEventListener("input", txSearch);
+  $("tx-q").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); txJump(e.shiftKey ? -1 : 1); }
+    else if (e.key === "Escape") { $("tx-q").value = ""; txSearch(); $("tx-q").blur(); }
+  });
+  $("tx-btn").onclick = txToggle;
+  txApply();
 
   // ---------- send ----------
   function notesText(onlyNew) {
@@ -791,7 +1280,8 @@
       if (!pick.length) return;
       k++;
       const partial = pick.length < mine.length;
-      const body = n.entries.map((e) => (e.by === "agent" ? "(you) " : "") + e.text + (partial && pick.includes(e) ? "  [new]" : ""));
+      const body = n.entries.map((e) => (e.by === "agent" ? "(you) " : "") + e.text + (partial && pick.includes(e) ? "  [new]" : "") +
+        (e.images || []).map((im) => "\n   " + (im.marked ? "markup" : "image") + ": " + (im.path || "(not saved)")).join(""));
       lines.push(`${i + 1}. [${fmt(n.t)}] ${body.join("\n   ")}` + (n.frame ? `\n   frame: ${n.frame}` : ""));
       sentIds.push(...pick.map((e) => e.id));
     });
@@ -829,7 +1319,9 @@
   }
   $("connect").onclick = () => slate.agent.connect();
   const forAgent = (p) => notesOf(p).map((n, i) => ({ id: n.id, n: i + 1, t: n.t, at: fmt(n.t), frame: n.frame || null,
-    entries: n.entries.map(({ text, by, sent }) => ({ text, by, sent: !!sent })) }));
+    entries: n.entries.map(({ text, by, sent, images }) => ({ text, by, sent: !!sent,
+      images: (images || []).filter((im) => !im.marked).map((im) => im.path).filter(Boolean),
+      markup: (images || []).find((im) => im.marked)?.path || null })) }));
   const noVideo = () => Object.assign(new Error("no video is open"), { code: "no-video" });
   function defineToolsNow() {
     slate.tools.define("load_video", {
@@ -837,7 +1329,7 @@
       input: { type: "object", additionalProperties: false, properties: { path: { type: "string" } }, required: ["path"] },
     }, async ({ path }) => (await Promise.race([loadVideo(path), new Promise((res) => setTimeout(() => res({ loading: true, path }), 9000))])) || { cancelled: true });
     slate.tools.define("get_notes", {
-      description: "The user's comments on the open video (or another video by path), in time order: id, number, time in seconds and as m:ss, the saved frame image path, and each comment's parts (text, by me/agent, whether it was sent).",
+      description: "The user's comments on the open video (or another video by path), in time order: id, number, time in seconds and as m:ss, the saved frame image path, and each comment's parts (text, by me/agent, whether it was sent, the paths of images the user pasted into it, and `markup`: the frame with what the user drew over it).",
       input: { type: "object", additionalProperties: false, properties: { path: { type: "string" } } },
     }, ({ path } = {}) => { const p = path || cur?.path; if (!p) throw noVideo(); return { path: p, duration: p === cur?.path ? cur.duration : null, comments: forAgent(p) }; });
     slate.tools.define("add_note", {
@@ -856,6 +1348,14 @@
       saveNotes([...notesOf(), { id, t, entries: [entry] }]);
       return { id };
     });
+    slate.tools.define("get_transcript", {
+      description: "What is said in the open video, from its transcript: segments with start and end in seconds, m:ss, and the text. Null when the video hasn't been transcribed (the user starts that from the Transcript panel).",
+      input: { type: "object", additionalProperties: false, properties: {} },
+    }, async () => {
+      if (!cur) throw noVideo();
+      const segs = await txFetch(cur.path);
+      return segs && { path: cur.path, segments: segs.map((g) => ({ s: g.s, e: g.e, at: fmt(g.s), text: g.text })) };
+    });
     slate.tools.define("seek", {
       description: "Move the player to a time (seconds) and pause there.",
       input: { type: "object", additionalProperties: false, properties: { t: { type: "number", minimum: 0 } }, required: ["t"] },
@@ -868,9 +1368,15 @@
 
   // ---------- keyboard ----------
   document.addEventListener("keydown", (e) => {
-    if (e.target.closest("input, textarea") || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (ink.drawing) {
+      if ((e.metaKey || e.ctrlKey) && (e.key === "z" || e.key === "Z")) { e.preventDefault(); e.shiftKey ? inkRedo() : inkUndo(); return; }
+      if (e.key === "Escape") { e.preventDefault(); inkStop(); return; }
+      if (!e.target.closest("input, textarea, select")) return;
+    }
+    if (e.target.closest("input, textarea, select") || e.metaKey || e.ctrlKey || e.altKey) return;
     const k = e.key;
     if (k === "Escape" && openId) { closePop(); return; }
+    if (k === "t" || k === "T") { e.preventDefault(); txToggle(); return; }
     if (k === " ") { e.preventDefault(); togglePlay(); }
     else if (k === "n" || k === "N") { e.preventDefault(); openDraft(); }
     else if (k === "ArrowLeft") { e.preventDefault(); seek(now() - (e.shiftKey ? 1 : 5)); }

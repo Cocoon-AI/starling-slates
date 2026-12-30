@@ -61,7 +61,9 @@ needs `ffmpeg`.
   and Starling's own voice helper (`starling-voice`, from the Starling app) with
   the dictation model Starling installed, to turn that sound into text. It
   reads Starling's `settings.json` only to see which dictation model you
-  chose. The transcript is saved in its data folder; the sound file is deleted
+  chose, and asks the system (`ps` on macOS, `powershell` on Windows,
+  `readlink` on Linux) where the running Starling app is, to find its voice
+  helper. The transcript is saved in its data folder; the sound file is deleted
   when it's done.
 
 The slate's own state holds your comments per video path, a small thumbnail

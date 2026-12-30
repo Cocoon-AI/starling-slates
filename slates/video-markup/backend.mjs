@@ -27,7 +27,7 @@
 // dictation model Starling installed, to turn that sound into text. It reads Starling's
 // settings.json only for which dictation model is chosen.
 import fs from "node:fs/promises";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import readline from "node:readline";
@@ -156,7 +156,7 @@ const ops = {
     // a page stays well under the 1 MiB protocol line
     const out = [];
     let size = 0, i = Math.max(0, Math.floor(Number(from) || 0));
-    for (; i < doc.segments.length && size < 600000; i++) { out.push(doc.segments[i]); size += JSON.stringify(doc.segments[i]).length; }
+    for (; i < doc.segments.length && size < 600000; i++) { out.push(doc.segments[i]); size += Buffer.byteLength(JSON.stringify(doc.segments[i])); }
     return { segments: out, next: i < doc.segments.length ? i : null, model: doc.model, at: doc.at };
   },
   async list({ dirs } = {}) {
@@ -185,7 +185,10 @@ const RATE = 16000, FRAME = 320;                 // 20 ms frames
 const MODEL_ORDER = ["sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8", "sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8",
   "sherpa-onnx-qwen3-asr-0.6B-int8", "sherpa-onnx-x-asr-zipformer-transducer-zh-en-punct-int8"];
 const familyOf = (id) => (/qwen3-asr/.test(id) ? "qwen3-asr" : /zipformer-transducer/.test(id) ? "transducer" : "nemo-transducer");
-const jobs = new Map();                          // path -> { cancel() }
+const jobs = new Map();                          // path -> AbortController
+// What a job has running and on disk, so a helper told to go (stdin closed) leaves neither behind.
+const children = new Set(), temps = new Set();
+const track = (p) => { children.add(p); p.on("close", () => children.delete(p)); return p; };
 
 // Starling's data folder: the one above this slate's own folders that holds voice/models.
 function appDir() {
@@ -211,23 +214,29 @@ function findModel() {
   const id = [chosen, ...MODEL_ORDER].find(ok);
   return id ? { id, dir: path.join(models, id), family: familyOf(id) } : null;
 }
-// starling-voice sits beside the app's executable, which is this program's parent.
+// starling-voice sits beside the app's executable, which is this program's parent. Asking the
+// system for that (ps, powershell, readlink) happens once.
+let helperPath;
 function findHelper() {
+  if (helperPath === undefined || (helperPath === null && process.env.STARLING_VOICE_HELPER)) helperPath = locateHelper();
+  return helperPath;
+}
+function locateHelper() {
   const name = process.platform === "win32" ? "starling-voice.exe" : "starling-voice";
   if (process.env.STARLING_VOICE_HELPER && existsSync(process.env.STARLING_VOICE_HELPER)) return process.env.STARLING_VOICE_HELPER;
   const tries = [];
   try {
     let exe = "";
-    if (process.platform === "darwin") exe = execFileSync("ps", ["-o", "comm=", "-p", String(process.ppid)], { encoding: "utf8" }).trim();
+    if (process.platform === "darwin") exe = execFileSync("ps", ["-o", "comm=", "-p", String(process.ppid)], { encoding: "utf8", timeout: 3000 }).trim();
     else if (process.platform === "linux") exe = readlinkSafe(`/proc/${process.ppid}/exe`);
-    else if (process.platform === "win32") exe = execFileSync("powershell", ["-NoProfile", "-Command", `(Get-Process -Id ${process.ppid}).Path`], { encoding: "utf8", windowsHide: true }).trim();
+    else if (process.platform === "win32") exe = execFileSync("powershell", ["-NoProfile", "-Command", `(Get-Process -Id ${process.ppid}).Path`], { encoding: "utf8", windowsHide: true, timeout: 3000 }).trim();
     if (exe) tries.push(path.join(path.dirname(exe), name));
   } catch {}
   if (process.platform === "darwin") tries.push("/Applications/Starling.app/Contents/MacOS/" + name, path.join(os.homedir(), "Applications/Starling.app/Contents/MacOS", name));
   if (process.platform === "win32" && process.env.LOCALAPPDATA) tries.push(path.join(process.env.LOCALAPPDATA, "Starling", name), path.join(process.env.LOCALAPPDATA, "Programs", "Starling", name));
   return tries.find((p) => existsSync(p)) || null;
 }
-function readlinkSafe(p) { try { return execFileSync("readlink", ["-f", p], { encoding: "utf8" }).trim(); } catch { return ""; } }
+function readlinkSafe(p) { try { return execFileSync("readlink", ["-f", p], { encoding: "utf8", timeout: 3000 }).trim(); } catch { return ""; } }
 function findOnPath(cmd) {
   const dirs = (process.env.PATH || "").split(path.delimiter).concat(["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"]);
   const names = process.platform === "win32" ? [cmd + ".exe"] : [cmd];
@@ -238,7 +247,8 @@ const afconvert = () => (process.platform === "darwin" && existsSync("/usr/bin/a
 
 function run(cmd, args, signal) {
   return new Promise((res, rej) => {
-    const p = spawn(cmd, args, { stdio: ["ignore", "ignore", "pipe"], windowsHide: true });
+    if (signal?.aborted) return rej(fail("cancelled", "cancelled"));
+    const p = track(spawn(cmd, args, { stdio: ["ignore", "ignore", "pipe"], windowsHide: true }));
     let err = "";
     p.stderr.on("data", (d) => { err = (err + d).slice(-2000); });
     const stop = () => p.kill();
@@ -253,7 +263,7 @@ async function extractAudio(src, tmp, signal) {
   let lastErr = null;
   if (af && !/\.webm$/i.test(src)) {
     try { await run(af, ["-f", "WAVE", "-d", `LEI16@${RATE}`, "-c", "1", src, tmp], signal); return; }
-    catch (e) { lastErr = e; }
+    catch (e) { if (signal?.aborted) throw e; lastErr = e; }
   }
   if (ff) {
     try { await run(ff, ["-v", "error", "-y", "-i", src, "-vn", "-ac", "1", "-ar", String(RATE), "-c:a", "pcm_s16le", "-f", "wav", tmp], signal); }
@@ -347,7 +357,7 @@ function wordTimes(words, p) {
 // One starling-voice for the job, fed a piece at a time.
 function voice(helper, model) {
   const args = ["serve", "--model-dir", model.dir, "--family", model.family, "--final-only"];
-  const p = spawn(helper, args, { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+  const p = track(spawn(helper, args, { stdio: ["pipe", "pipe", "pipe"], windowsHide: true }));
   let waiting = null, finals = [], readyRes, readyRej, err = "";
   const ready = new Promise((res, rej) => { readyRes = res; readyRej = rej; });
   p.stderr.on("data", (d) => { err = (err + d).slice(-2000); });
@@ -363,8 +373,12 @@ function voice(helper, model) {
   const cmd = (o) => p.stdin.write(JSON.stringify(o) + "\n");
   return {
     ready,
-    async decode(pcm) {
+    async decode(pcm, signal) {
+      if (signal.aborted) throw fail("cancelled", "cancelled");
       const done = new Promise((res, rej) => { waiting = { res, rej }; });
+      const stop = () => { const w = waiting; waiting = null; w?.rej(fail("cancelled", "cancelled")); };
+      signal.addEventListener("abort", stop, { once: true });
+      done.finally(() => signal.removeEventListener("abort", stop)).catch(() => {});
       cmd({ cmd: "start", feed: RATE });
       const pad = Buffer.alloc(RATE * 2 * 0.3);
       const bytes = Buffer.concat([pad, Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength), pad]);
@@ -391,6 +405,7 @@ async function transcribeJob(abs, signal) {
   const file = await transcriptFile(abs);
   await fs.mkdir(path.dirname(file), { recursive: true });
   const tmp = path.join(path.dirname(file), `${randomUUID()}.wav`);
+  temps.add(tmp);
   emit("transcribe", { path: abs, state: "running", at: 0, of: 1 });
   let segments;
   try {
@@ -398,7 +413,7 @@ async function transcribeJob(abs, signal) {
     if (signal.aborted) throw fail("cancelled", "cancelled");
     segments = await timedTranscript(helper, model, tmp, abs, signal);
     if (!segments) segments = await estimatedTranscript(helper, model, readWav(await fs.readFile(tmp)), abs, signal);
-  } finally { await fs.rm(tmp, { force: true }); }
+  } finally { await fs.rm(tmp, { force: true }); temps.delete(tmp); }
   await fs.writeFile(file, JSON.stringify({ path: abs, model: model.id, at: Date.now(), timed: !!segments.timed, segments }));
   return segments.length;
 }
@@ -407,7 +422,7 @@ async function transcribeJob(abs, signal) {
 // Null from an older helper, which doesn't know the subcommand.
 function timedTranscript(helper, model, wav, abs, signal) {
   return new Promise((res, rej) => {
-    const p = spawn(helper, ["transcribe", "--model-dir", model.dir, "--family", model.family, "--wav", wav], { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+    const p = track(spawn(helper, ["transcribe", "--model-dir", model.dir, "--family", model.family, "--wav", wav], { stdio: ["ignore", "pipe", "pipe"], windowsHide: true }));
     const segments = [];
     let err = "", last = 0;
     const stop = () => p.kill();
@@ -459,7 +474,7 @@ async function estimatedTranscript(helper, model, pcm, abs, signal) {
     for (let i = 0; i < list.length; i++) {
       if (signal.aborted) throw fail("cancelled", "cancelled");
       const p = list[i];
-      const text = (await v.decode(pcm.subarray(p.a * FRAME, p.b * FRAME))).replace(/\s+/g, " ").trim();
+      const text = (await v.decode(pcm.subarray(p.a * FRAME, p.b * FRAME), signal)).replace(/\s+/g, " ").trim();
       if (text) {
         const words = text.split(" ");
         segments.push({ s: Math.round((p.a * FRAME / RATE) * 100) / 100, e: Math.round((p.b * FRAME / RATE) * 100) / 100, text, w: wordTimes(words, p) });
@@ -471,7 +486,14 @@ async function estimatedTranscript(helper, model, pcm, abs, signal) {
 }
 
 async function handle(m) {
-  if (m.t === "hello") { context = m.context; send({ t: "ready", ops: Object.keys(ops) }); return; }
+  if (m.t === "hello") {
+    context = m.context;
+    send({ t: "ready", ops: Object.keys(ops) });
+    // sound files a helper that was stopped mid-job left behind
+    const dir = context?.slate?.dataDir && path.join(context.slate.dataDir, "transcripts");
+    if (dir) fs.readdir(dir).then((names) => names.filter((n) => n.endsWith(".wav")).forEach((n) => fs.rm(path.join(dir, n), { force: true })), () => {});
+    return;
+  }
   if (m.t !== "call") return;
   const op = ops[m.op];
   if (!op) { send({ t: "error", id: m.id, code: "unknown-op", message: m.op }); return; }
@@ -496,4 +518,8 @@ process.stdin.on("data", (chunk) => {
     void handle(m);
   }
 });
-process.stdin.on("end", () => process.exit(0));
+process.stdin.on("end", () => {
+  for (const c of children) { try { c.kill(); } catch {} }
+  for (const t of temps) { try { rmSync(t, { force: true }); } catch {} }
+  process.exit(0);
+});

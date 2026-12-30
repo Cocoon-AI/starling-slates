@@ -718,6 +718,9 @@
     pop.style.left = Math.max(8, Math.min(innerWidth - pop.offsetWidth - 8, r.left - 20)) + "px";
     if (below >= POP_MIN) {
       pop.style.maxHeight = Math.min(innerHeight * 0.6, below) + "px";
+    }
+    const body = pop.querySelector(".pop-body");
+    if (below >= POP_MIN && pop.scrollHeight <= pop.clientHeight + 1 && (!body || body.clientHeight >= Math.min(80, body.scrollHeight))) {
       slot.style.height = pop.offsetHeight + 8 + "px";
       pop.style.top = $("timeline").getBoundingClientRect().bottom + 2 + "px";
     } else {
@@ -931,7 +934,7 @@
     if (e.target.tagName !== "TEXTAREA" || (e.target.id !== "p-new" && e.target.id !== "p-add")) return;
     e.stopPropagation();
     // the image read needs this key press; a text paste goes on as usual
-    if ((e.code === "KeyV" || e.key === "v" || e.key === "V") && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey) pasteImage();
+    if ((e.key === "v" || e.key === "V" || (e.code === "KeyV" && !/^[a-z]$/i.test(e.key))) && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey) pasteImage();
     else if (e.key === "Escape") { e.preventDefault(); closePop(); }
     else if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
@@ -1380,9 +1383,9 @@
 
   // ---------- keyboard ----------
   document.addEventListener("keydown", (e) => {
+    if (ink.drawing && e.key === "Escape") { e.preventDefault(); inkStop(); return; }
     if (ink.drawing && inkNear()) {
       if ((e.metaKey || e.ctrlKey) && (e.key === "z" || e.key === "Z")) { e.preventDefault(); e.shiftKey ? inkRedo() : inkUndo(); return; }
-      if (e.key === "Escape") { e.preventDefault(); inkStop(); return; }
       if (!e.target.closest("input, textarea, select")) return;
     }
     if (e.target.closest("input, textarea, select") || e.metaKey || e.ctrlKey || e.altKey) return;

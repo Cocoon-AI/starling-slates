@@ -215,11 +215,10 @@ function findModel() {
   return id ? { id, dir: path.join(models, id), family: familyOf(id) } : null;
 }
 // starling-voice sits beside the app's executable, which is this program's parent. Asking the
-// system for that (ps, powershell, readlink) happens once.
-let helperPath;
+// system for that (ps, powershell, readlink) stops once it has been found.
+let helperPath = null;
 function findHelper() {
-  if (helperPath === undefined || (helperPath === null && process.env.STARLING_VOICE_HELPER)) helperPath = locateHelper();
-  return helperPath;
+  return helperPath || (helperPath = locateHelper());
 }
 function locateHelper() {
   const name = process.platform === "win32" ? "starling-voice.exe" : "starling-voice";
@@ -469,7 +468,11 @@ async function estimatedTranscript(helper, model, pcm, abs, signal) {
   const v = voice(helper, model);
   const segments = [];
   try {
-    await v.ready;
+    await new Promise((res, rej) => {
+      v.ready.then(res, rej);
+      if (signal.aborted) rej(fail("cancelled", "cancelled"));
+      signal.addEventListener("abort", () => rej(fail("cancelled", "cancelled")), { once: true });
+    });
     let last = 0;
     for (let i = 0; i < list.length; i++) {
       if (signal.aborted) throw fail("cancelled", "cancelled");
@@ -489,9 +492,12 @@ async function handle(m) {
   if (m.t === "hello") {
     context = m.context;
     send({ t: "ready", ops: Object.keys(ops) });
-    // sound files a helper that was stopped mid-job left behind
+    // sound files a helper that was stopped mid-job left behind (old enough not to be another's)
     const dir = context?.slate?.dataDir && path.join(context.slate.dataDir, "transcripts");
-    if (dir) fs.readdir(dir).then((names) => names.filter((n) => n.endsWith(".wav")).forEach((n) => fs.rm(path.join(dir, n), { force: true })), () => {});
+    if (dir) fs.readdir(dir).then((names) => Promise.all(names.filter((n) => n.endsWith(".wav")).map(async (n) => {
+      const f = path.join(dir, n);
+      if (Date.now() - (await fs.stat(f)).mtimeMs > 6 * 3600e3) await fs.rm(f, { force: true });
+    }).map((p) => p.catch(() => {})))).catch(() => {});
     return;
   }
   if (m.t !== "call") return;
